@@ -1,0 +1,14 @@
+[Unit]
+Description=Orbit inventory server
+After=network-online.target
+
+[Service]
+Type=simple
+ExecStart=/bin/sh %h/.local/opt/orbit/current/start.sh --headless
+Restart=on-failure
+RestartSec=45
+UMask=0077
+NoNewPrivileges=yes
+
+[Install]
+WantedBy=default.target

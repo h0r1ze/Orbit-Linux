@@ -1,0 +1,27 @@
+#hub{display:flex;align-items:center;justify-content:space-between;gap:14px;flex-wrap:wrap;background:#15334b;color:white;border-radius:14px;margin:0 0 16px;padding:14px 21px}
+#hub span{display:block;color:#b9cede;font-size:12px;margin-top:5px}
+#hub button{color:#87f4d8;background:#215064;border-color:#376479;font-size:13px}
+#bulk{gap:7px}#bulk #multi{margin:0}#bulk #selected{margin-left:auto}
+.transport{display:block}.transport b{font-size:12px;display:block;margin-bottom:4px}
+.transport span{padding:2px 6px}
+#modal:has(.reportGrid),#modal:has(.compare){width:min(970px,96vw);max-height:93vh}
+.reportGrid{display:grid;grid-template-columns:1fr 1fr;gap:22px;padding-bottom:15px}
+.reportGrid>div{min-width:0}
+.reportGrid h3,.reportGrid summary{font-size:15px;margin:14px 0 8px;font-weight:bold}
+.reportGrid summary{cursor:pointer}
+.reportGrid .kv{display:flex;justify-content:space-between;align-items:baseline;gap:10px;font-size:13px;padding:6px 0;border-bottom:1px solid #edf1f4}
+.kv span{color:#63768a}.kv b{max-width:62%;text-align:right;font-weight:600}
+.vpnTitle{display:flex;justify-content:space-between;align-items:baseline}
+.vpnForm,.netlist,.explain,#liveLink{background:#edf4fa;border-radius:10px;padding:10px 14px}
+.netlist,.explain{font-size:12px;line-height:1.55}
+.reportGrid p{margin:6px 0 10px;line-height:1.5}
+#liveLink{background:#17344c;color:white;font-size:13px}
+.vpnForm label{font-size:12px;margin:7px 0;font-weight:600}
+.vpnForm input,.vpnForm select{margin-top:4px;padding:9px}
+.vpnForm button{background:#007c70;color:white;width:100%;margin-bottom:0}
+.compare button{display:grid;grid-template-columns:1fr 1fr 1fr 1.2fr;gap:12px;width:100%;text-align:left;font-size:13px}
+.compare span{font-weight:400}
+@media(max-width:740px){.reportGrid,.compare button{grid-template-columns:1fr}}
+#vpnText{width:100%;height:90px;resize:vertical;border-radius:8px;border:1px solid #d5e0e8;padding:8px;margin-bottom:8px;font:12px monospace}
+.vpnForm summary{font-size:13px;color:#24517a}
+#vpnManual{font-size:13px}

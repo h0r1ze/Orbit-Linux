@@ -1,0 +1,13 @@
+[Unit]
+Description=Orbit client inventory reports
+
+[Service]
+Type=simple
+ExecStart=/bin/sh %h/Orbit/start.sh --headless
+Restart=on-failure
+RestartSec=45
+UMask=0077
+NoNewPrivileges=yes
+
+[Install]
+WantedBy=default.target

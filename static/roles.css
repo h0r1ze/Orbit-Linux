@@ -1,0 +1,162 @@
+body.locked>aside,body.locked>main,body.locked>#desk,body:not(.locked)>#gate{display:none!important}
+#gate{min-height:100vh;display:grid;place-items:center;padding:30px 16px;background:radial-gradient(ellipse at 75% 15%,#15545a,transparent 58%),#0e2037}
+#gateBox{width:min(650px,100%);min-width:0;background:#f9fbfe;border-radius:22px;box-shadow:0 20px 70px #05152c50;padding:clamp(20px,4vw,36px);overflow-wrap:anywhere}
+#gateBox .word{font-weight:bold;font-size:20px;display:flex;align-items:center;gap:8px;color:#007466}
+.word i{font-size:30px;font-style:normal}
+#gateBox h1{margin-top:22px;font-size:28px}
+#gateBox p,#serverSettings p{font-size:14px;line-height:1.55;color:#526781}
+#gateBox label,#serverSettings label{font-weight:600;margin:15px 0}
+#gateBox input,#serverSettings input,#serverSettings select{font-weight:400}
+#gateBox .primary{width:100%;margin:8px 0}
+.roleChoice{display:flex;width:100%;text-align:left;justify-content:flex-start;align-items:center;gap:17px;border-radius:15px;padding:20px;margin-top:12px}
+.roleChoice:hover{border-color:#008573}
+.roleChoice b{display:block;font-size:17px;margin-bottom:5px}
+.roleChoice span{display:block;font-weight:400;font-size:14px;line-height:1.5;color:#465e76}
+.roleChoice i{display:grid;place-items:center;background:#e1f7f1;border-radius:12px;width:46px;height:46px;flex-shrink:0;color:#00776a}
+.roleChoice em{margin-left:auto;font-style:normal;font-size:24px;color:#62819a}
+#gateBox .gateFoot{border-top:1px solid #dfe8ef;padding-top:14px;display:flex;justify-content:space-between;align-items:center;gap:10px;margin-top:19px;color:#6b7b90;font-size:12px}
+#gateBox .gateFoot button,#serverSettings .minor{background:transparent;color:#00796d;font-size:13px;border:0;padding:5px}
+#gateErr,#gateBox #gateErr,#serverError{color:#ab302f;font-size:14px}
+#gateErr:empty{display:none}
+#gateBox code,#serverSettings code{display:block;font-size:13px;overflow-wrap:anywhere;background:#eaf1f7;padding:12px;border-radius:9px;user-select:all;line-height:1.4}
+#gateBox .qrBox{display:flex;align-items:center;gap:18px;flex-wrap:wrap}
+.qrBox>div{flex:1;min-width:170px}
+.qrBox canvas{width:175px;height:175px;image-rendering:pixelated;max-width:100%}
+#gateBox .inlineCheck{display:flex;align-items:center;gap:10px;font-size:13px}
+#gateBox .inlineCheck input{width:auto;margin:0}
+#gateBox .oneTime{letter-spacing:5px;font:22px monospace}
+#gateBox .gateRow{display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap;margin:15px 0}
+.gateRow b{max-width:100%}
+#manage,#signOut{display:flex;width:100%;background:#213e56;color:#cdf8ef;border:0;padding:8px;margin:5px 0}
+#signOut{background:transparent;color:#c5d3e2}
+#modal:has(#serverSettings){width:min(750px,96vw)}
+#serverSettings h3{margin:0 0 10px}
+#serverSettings .box{border:1px solid #d7e2eb;border-radius:13px;padding:16px;margin:12px 0}
+#serverSettings .row{display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+#serverSettings .row label{flex:1;margin:7px 0}
+#serverSettings .row label:first-child{flex:2}
+#serverSettings button{font-size:13px}
+#serverSettings .row input{min-width:100px}
+#serverSettings .box p{margin:7px 0}
+#serverSettings .box code{margin-bottom:10px}
+.agentLine{display:block;color:#07695e;font-weight:600}
+@media(max-width:1050px){aside footer{display:flex;gap:10px;padding:0;border:0;font-size:0}aside footer span,aside footer br{display:none}#manage,#signOut{width:auto}}
+
+#setup [hidden]{display:none!important}.agent{background:#e8f1ff;color:#214e95}
+body.locked:has(#guidePop[open]) #gate{display:none}
+#serverSettings #device{width:100%}
+#removeSSH[hidden]{display:none}
+#vResult code,#viewers code{display:block;overflow-wrap:anywhere;user-select:all;padding:11px;background:#edf5f8;border-radius:8px;margin-bottom:12px}
+#viewers .box{border:1px solid #dfe7ef;padding:14px;border-radius:12px;margin:12px 0}
+#accessList{margin-top:8px}
+#clockHint{display:flex;flex-wrap:wrap;justify-content:space-between;gap:8px;font-size:13px;font-variant-numeric:tabular-nums;color:#075e59;background:#e6f4f2;padding:11px 14px;border-radius:10px}
+#clockHint:has(#serverTime:empty){display:none}
+#gateBox #entryTip{font-size:13px;margin:9px 0}
+#signin:disabled{opacity:.65}
+
+.recoveryActions{display:flex;flex-wrap:wrap;gap:10px;margin-top:8px}
+.recoveryActions button{flex:1;justify-content:center;white-space:nowrap;font-size:14px}
+#recover2FA{color:#006958;border-color:#96ccc2;background:#eaf7f4}
+#recover2FA:hover{background:#d6f1ea}
+#gateBox .recoveryStep,.restoreTip{padding:12px 15px;border-radius:12px;background:#e5f4f1;color:#086656;font-size:14px;line-height:1.55}
+#gateBox .recoveryStep{font-weight:600}
+#gateBox #authorizeRecovery{margin-top:18px}
+#gateBox #newBackup{background:#fff5da;color:#634d17}
+#gateBox button:disabled{opacity:.65;cursor:wait}
+
+.backupRow{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.backupRow code{flex:1 1 270px;min-width:0}
+#gateBox #copyBackup{color:#006958;border-color:#96ccc2;background:#eaf7f4;justify-content:center}
+#gateBox #copyBackup:hover{background:#d6f1ea}
+#copyStatus:not(:empty){font-size:13px;color:#086656;margin:8px 0}
+
+.delegated :is(#manage,#admins,#thisPC,#add,#sync,#selected,#startGrid,#check,#testAccess,#del,#schedule,.vpnForm){display:none!important}
+#adminPage{max-width:1080px}
+#viewers{background:white;border:1px solid #d6e3ef;border-radius:16px;padding:24px;color:#172d47}
+#viewers p,#roleHint{color:#526a83;line-height:1.55;font-size:14px}
+#viewers code{display:block;overflow-wrap:anywhere;color:#036f69}
+.adminIntro,.adminRow{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+.adminIntro strong{font-size:19px}
+.adminIntro div,.adminRow div{flex:1 1 180px;overflow-wrap:anywhere}
+.adminIntro p,.adminRow p,.adminOptions p{margin:6px 0 0}
+.adminOptions,.gQuick{display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:12px;margin:20px 0}
+.adminOptions div{padding:17px;border-radius:12px;background:#f0f5fb}
+.adminOptions div+div{background:#e8f7f4;color:#046960}
+.adminRow{padding:20px 0;border-bottom:1px solid #dde7f0}
+.adminRow .badge{background:#eaf1fa;color:#345477;border-radius:16px;font-size:13px;padding:4px 10px}
+.adminRow .full{background:#d6f4ec;color:#03655f}
+.gQuick button{text-align:left;color:#00776a;background:#eef9f7}
+
+#modal:has(#viewerForm){width:min(880px,96vw)}
+#viewerForm #accessPicker [hidden]{display:none!important}
+.scopeGrid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(300px,100%),1fr));gap:16px}
+.scopeGrid>div{background:#f4f8fc;border-radius:12px;padding:14px;min-width:0}
+.scopeGrid h3{margin:0 0 10px;font-size:16px}
+.scopeGrid select,.scopeGrid input[type=search]{width:100%;margin-bottom:8px}
+.scopeBox{max-height:242px;overflow:auto;background:white;border:1px solid #d6e3ef;border-radius:9px;padding:6px}
+#viewerForm .scopeBox label{display:flex;align-items:center;gap:8px;margin:0;padding:7px;cursor:pointer;overflow-wrap:anywhere;border-radius:6px;font-size:14px}
+.scopeBox label:hover{background:#e8f6f4}
+#viewerForm .scopeBox input{width:16px;height:16px;flex-shrink:0;margin:0;accent-color:#007d70}
+.scopeOrg>label{color:#006d63;background:#ebf7f5;font-weight:700}
+.scopeSite,.scopeSite>div{margin-left:14px;border-left:1px solid #cee2e7;padding-left:4px}
+#viewerForm .scopeSite>div label{font-weight:400;padding:5px 7px}
+.scopeBox small{display:block;color:#546a86;margin-top:3px}
+#scopeTotal{padding:12px 14px;background:#e6f4f1;color:#075e57;border-radius:9px;margin:14px 0;font-size:14px}
+.scopeGrid p{font-size:13px;margin:8px 0 0}
+.restricted :is(#newOrg,#mergeOrg,#arrange,#assignPC,#movePC,#detachPC,#splitPC,.rankBtns,[data-rename],[data-newsite],[data-unit],[data-edit],.grip,#treeModes>span,#nav [data-view="-2"]){display:none!important}
+.restricted .leaf{cursor:default}
+#viewerForm .accountFields{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(210px,100%),1fr));gap:12px}
+#viewerForm .accountFields label{margin:0;min-width:0}
+#viewerForm .accountFields :is(input,select){width:100%;margin-bottom:0}
+#viewerForm #roleHint{margin:10px 0}
+#viewerForm .scopeBox small{font-size:12px;letter-spacing:normal;text-transform:none;font-weight:400}
+#viewerForm .scopeBox{max-height:270px}
+#viewerForm .scopeSite>div label{padding:4px 7px}
+#viewerForm .scopeBox label{padding-block:5px}
+#viewerForm .scopeGrid p{line-height:1.45}
+#scopeTotal{display:flex;flex-wrap:wrap;gap:6px 20px}
+#scopeTotal span{flex-basis:100%}
+
+/* The frame never scrolls. Leave room inside the curved corners. */
+#modal[open],#guidePop[open]{display:flex;flex-direction:column;overflow:clip;max-height:92dvh;padding:0 0 16px!important;border-radius:18px}
+#modal[open]>.line{flex:none;padding:17px 20px;gap:10px;border-bottom:1px solid #e3ebf2;margin:0;background:#fff}
+#modal>.line>h2{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;margin:0;line-height:1.4;font-size:clamp(16px,2.1vw,21px)}
+#modal>.line button{flex:none;margin-bottom:0}
+#modal #close{width:40px;height:40px;display:grid;place-items:center;padding:0;font-size:20px}
+.modalBody,#guidePop .gLayout{min-height:0;overflow:auto;overscroll-behavior:contain;scrollbar-gutter:stable;scrollbar-width:thin;scrollbar-color:#adc1d1 transparent}
+.modalBody{padding:16px 16px 4px 22px}
+#modal #err:empty{margin:0}
+#guidePop[open] #guide:not([hidden]){display:flex;flex-direction:column;min-height:0}
+#guidePop .gTop{padding:14px 20px;margin:0;flex:none}
+#guidePop .gTop h1{margin:0}
+#guidePop .gLayout{padding:0 16px}
+#guidePop .gLeft{top:0}
+#guidePop #topics{max-height:calc(90dvh - 200px)}
+:is(.scopeBox,.targets,.planList,.gTable,.gBody pre,#list,#orgList,#topics,.compare,textarea){scrollbar-width:thin;scrollbar-color:#b4c6d6 transparent;overscroll-behavior:contain;clip-path:inset(0 round 9px)}
+#modal .modalBody>button{margin-top:5px}
+@media(max-width:600px){
+ #modal[open]>.line{padding:10px 12px;gap:6px}
+ .modalBody{padding:12px}
+ #guidePop .gTop{padding:10px}
+ #guidePop .gLayout{padding:0 8px}
+ #guidePop #topics{max-height:145px}
+ .reportGrid{grid-template-columns:1fr}
+}
+@media print{#guidePop[open],#guidePop[open] #guide:not([hidden]),#guidePop .gLayout{display:block;max-height:none;overflow:visible}}
+.delegated #filePC{display:none!important}
+#actions,.userFiles{display:flex;flex-wrap:wrap;gap:8px}
+.userFiles{align-items:center;margin-bottom:12px}
+#transferPanel p,.userFiles small{color:#48627d;line-height:1.55;letter-spacing:normal;text-transform:none;font-weight:400}
+#transferPanel a{color:#007467;font-weight:bold}
+#transferPanel input{width:100%;margin-top:7px;padding:12px;background:#eff6fa;height:auto}
+#transferPanel label{display:block;margin:18px 0}
+#transferPreview ul{padding:14px 14px 14px 32px;background:#f1f7fc;line-height:1.65;border-radius:12px}
+#transferPreview li+li{margin-top:6px}
+#transferPreview h3{margin:12px 0}
+#transferPanel code{color:#006c5f}
+#modal button[hidden],#modal input[hidden]{display:none!important}
+#actions{justify-content:flex-end}
+#modal #enableNetwork{margin-right:5px}
+#modal:has(#transferPanel){width:min(650px,95vw)}
+#modal:has(#transferPanel) #transferPanel button{margin:8px 0}
+#modal .modalBody>button{max-width:100%;white-space:normal}

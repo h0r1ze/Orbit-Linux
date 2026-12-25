@@ -1,0 +1,47 @@
+#thisPC{margin-top:5px}
+#health{color:#74dfc9}
+#health.attn{color:#ffcb83}
+.local{color:#3f599d;background:#e4ecff}
+#modal:has(#setup){width:min(920px,96vw);max-height:94vh;padding:24px}
+#setup{display:grid;grid-template-columns:1.04fr 1fr;gap:22px}
+#setup .profile{background:#f1f6fa;padding:18px;border-radius:14px;min-width:0}
+#setup .machine{border-radius:11px;background:#102b42;color:#fff;padding:17px}
+#setup .machine b{font-size:20px;display:block;margin:7px 0}
+#setup .machine small{color:#70e1c8}
+#setup .machine p{margin:0;color:#d4e5f3}
+#setup label{margin:13px 0;font-weight:600;font-size:13px}
+#setup label.checkline{display:flex;align-items:center;gap:8px;font-weight:400}
+#setup label.checkline input{width:16px;margin:0}
+#setup button{font-size:13px;padding:10px 12px}
+#setup .wide{width:100%}
+#setup h3{margin:14px 0 6px;font-size:14px}
+#setup .tests h3:first-child{margin-top:3px}
+#setup .test{display:flex;align-items:flex-start;gap:9px;padding:7px 0;border-bottom:1px solid #ecf0f3;font-size:13px}
+#setup .test span{flex:none;display:grid;place-items:center;width:20px;height:20px;border-radius:50%;font-weight:bold}
+#setup p{margin:4px 0 9px;line-height:1.4}
+#setup .test p{margin:3px 0 0}
+#setup .foot{margin-top:14px;display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+#setup .foot p{margin:0}
+#setup .transfer{margin-top:13px;padding-top:6px;border-top:1px solid #d5e0e8}
+#setup .transfer button{margin:2px 3px 0 0}
+#setup .intro{padding:10px 12px;border-radius:8px;margin:0 0 10px;font-weight:600;font-size:13px}
+#setup input:not([type=checkbox]){min-width:0}
+#modal #err{color:#a73530;margin:6px 0 0}
+@media(max-width:780px){#setup{grid-template-columns:1fr}}
+#accessResult:not(:empty){border-radius:8px;padding:12px}
+#setup .test{padding:5px 0}
+#setup .foot{margin-top:9px}
+#setup .tests h3{margin:8px 0 4px}
+#modal:has(#setup) .line{margin-bottom:10px}
+#fixPanel{padding:4px 2px}
+#fixPanel li{line-height:1.55;margin-bottom:10px;font-size:14px}
+#fixPanel ul{padding-left:22px;margin:12px 0}
+#fixPanel .warn{font-size:13px;line-height:1.5;margin:14px 0;border-radius:10px}
+#setup #fixPanel p{font-size:13px;line-height:1.55;margin:13px 0}
+#fixPanel progress{accent-color:#007c70;width:100%}
+#setup #repair{font-size:12px;border:0;background:transparent;color:#365771;padding:4px 0;margin:0}
+#setup #fixAll{margin-bottom:0}
+#setup .profile .transfer{margin-top:8px;padding-top:1px}
+#setup .profile .transfer h3{margin-top:10px}
+#setup .profile .transfer .checkline{margin:10px 0}
+#setup .profile button:disabled{cursor:default}

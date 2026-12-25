@@ -1,0 +1,12 @@
+<!doctype html><html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Орбита · Вход</title><link rel="stylesheet" href="/view.css"></head>
+<body><header><strong>◎　Орбита</strong><span id="accessTitle">Удалённая панель</span><button hidden id="exit">Выйти</button></header>
+<main><div id="auth"><h1>Вход администратора</h1><form id="form">
+<label>Логин<input required autocomplete="username" id="login" maxlength="48"></label>
+<label id="codeBox" hidden>Одноразовый код приглашения<input id="invite" autocomplete="off"></label>
+<div id="setup" hidden><p>Отсканируйте QR-код в приложении 2FA или введите ключ вручную. Создайте личный пароль от 12 символов.</p><canvas id="qr"></canvas><code id="secret"></code></div>
+<div id="credentials"><label id="pwBox">Пароль<input required id="password" minlength="12" maxlength="256" type="password" autocomplete="current-password"></label>
+<label>Код 2FA<input required id="otp" inputmode="numeric" pattern="[0-9]{6}" maxlength="6" autocomplete="one-time-code"></label></div>
+<button class="primary" id="submit">Войти</button></form>
+<p id="error" role="alert"></p><button id="mode">Первый вход по приглашению</button></div>
+<div id="panel" hidden><h1>Организации</h1><details><summary>Как пользоваться просмотром</summary><p>Введите часть фамилии, адрес или номер кабинета. Выберите состояние компьютера и группировку по секторам или площадкам. Чтобы вернуть весь список, очистите поиск и фильтр состояния.</p><p>Список обновляется автоматически. «Нет связи» может означать сбой сети. Владелец выбирает видимые организации, площадки и секторы. Для SSH нужны полный доступ и разрешение на конкретный ПК.</p></details><div id="filters"><input id="query" placeholder="ПК, адрес, ФИО, кабинет, сектор" aria-label="Поиск"><select id="status" aria-label="Состояние"></select><select id="group" aria-label="Группировка"><option>По площадкам</option><option>По секторам</option></select></div>
+<p id="summary"></p><div id="tree"></div></div></main><script src="/view.js"></script></body></html>
