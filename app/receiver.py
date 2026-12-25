@@ -189,12 +189,16 @@ def parse_card(card):
                 ticket=card['ticket'],credential=secrets.token_urlsafe(32))
 
 
-def receive(db,pc,token,ticket,info,request=None):
+def receive(db,pc,token,ticket,info,request=None,peer=''):
     if type(info)!=dict or set(info)!=FIELDS or any(
         type(x)!=str or len(x)>512 or (x and not x.isprintable()) for x in info.values()):
         return False
     if not re.fullmatch('[a-zA-Z0-9_-]{43}',token):
         return False
+    try:
+        peer_ip=str(ipaddress.IPv4Address(peer)) if peer else ''
+    except ValueError:
+        peer_ip=''
     now=int(time.time())
     db.execute('BEGIN IMMEDIATE')
     row=db.execute('SELECT a.*,p.vpn_source,p.vpn_id,p.host FROM agents a JOIN pc p ON p.id=a.pc WHERE a.pc=? AND p.is_local=0',(pc,)).fetchone()
@@ -224,7 +228,8 @@ def receive(db,pc,token,ticket,info,request=None):
     for field in ('ssh_from','ssh_to','ssh_port'):
         info[field]=''
     payload=json.dumps(info)
-    db.execute('UPDATE agents SET reported=? WHERE pc=?',(now,pc))
+    db.execute("UPDATE agents SET reported=?,peer_ip=CASE WHEN ?!='' THEN ? ELSE peer_ip END WHERE pc=?",
+               (now,peer_ip,peer_ip,pc))
     db.execute("""UPDATE pc SET success=?,checked=?,info=?,error='',received=?,elapsed=0,
                   delivery='https',seen=max(seen,?) WHERE id=?""",(now,now,payload,len(payload),now,pc))
     if row['vpn_source']=='pc' and not row['vpn_id']:
@@ -263,7 +268,7 @@ class Reports(http.server.BaseHTTPRequestHandler):
             info=json.loads(raw)
             woke=[]
             with self.server.database() as db:
-                accepted=receive(db,pc,token[7:],self.headers.get('Orbit-Invite',''),info,request)
+                accepted=receive(db,pc,token[7:],self.headers.get('Orbit-Invite',''),info,request,peer=self.client_address[0])
                 if accepted:
                     job=ssh_fix.exchange(db,pc,self.headers,on_complete=lambda:woke.append(1))
                     ver=self.headers.get('Orbit-Version','')

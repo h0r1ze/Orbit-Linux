@@ -130,3 +130,84 @@ class ImprovementsTest(unittest.TestCase):
                     self.assertEqual(cfg['host'],'127.0.0.2')
             finally:
                 receiver.stop()
+
+    def test_edit_host_and_peer_ip(self):
+        import collect
+        with orbit.database() as db:
+            db.execute("INSERT INTO pc(host,site,link,probed,ssh_hint) VALUES('TEST1',0,'error',1234,'Имя ПК не найдено.')")
+            db.execute("INSERT INTO agents(pc,credential) VALUES(1,?)",(access.digest('a'*43),))
+        info={k:'' for k in collect.BASE+collect.EXTRA+collect.VPN}
+        with orbit.database() as db:
+            ok=receiver.receive(db,1,'a'*43,'',info,peer='192.0.2.55')
+            self.assertTrue(ok)
+        pc=orbit.pcs()[0]
+        self.assertEqual(pc['peer_ip'],'192.0.2.55')
+        with orbit.database() as db:
+            rev=orbit.topology(orbit.directory(db),orbit.pcs(db),orbit.sectors(db))
+        with self.assertRaises(ValueError):
+            orbit.action(dict(op='edit',revision=rev,id=1,host='127.0.0.1',site=0,sector=0,label='',person='',room=''))
+        with self.assertRaises(ValueError):
+            orbit.remote_action(dict(op='edit',revision=rev,id=1,host='192.0.2.55',site=0,sector=0,label='',person='',room=''),
+                                'k','adm',dict(sites=None,ssh=None))
+        orbit.action(dict(op='edit',revision=rev,id=1,host='192.0.2.55',site=0,sector=0,label='VM2',person='',room=''))
+        updated=orbit.pcs()[0]
+        self.assertEqual(updated['host'],'192.0.2.55')
+        self.assertEqual(updated['link'],'')
+        self.assertEqual(updated['probed'],0)
+        self.assertEqual(updated['ssh_hint'],'')
+        self.assertTrue(updated['paired'])
+
+    def test_error_journal_records_and_clears(self):
+        import desk
+        with orbit.database() as db:
+            orbit.record_error(db,'ssh','probe','test1','Имя ПК\x07 не найдено',
+                               '\x1b[31mssh: Could not resolve hostname test1\r\nName or service not known\x1b[0m\x00')
+            for i in range(505):
+                orbit.record_error(db,'collect','collect','h','err '+str(i),'d')
+            total=db.execute('SELECT count(*) FROM errors').fetchone()[0]
+        self.assertEqual(total,500)
+        st=orbit.action(dict(op='state'))
+        self.assertEqual(st['errorCount'],500)
+        items=orbit.action(dict(op='error-log'))['errors']
+        self.assertEqual(len(items),200)
+        self.assertEqual(items[0]['summary'],'err 504')
+        with self.assertRaises(ValueError):
+            orbit.remote_action(dict(op='error-log'),'k','adm',dict(sites=None,ssh=None))
+        orbit.action(dict(op='error-clear'))
+        self.assertEqual(orbit.action(dict(op='error-log'))['errors'],[])
+        self.assertEqual(orbit.action(dict(op='state'))['errorCount'],0)
+        with orbit.database() as db:
+            self.assertTrue(any('Очищен журнал ошибок' in r[0] for r in db.execute('SELECT event FROM log')))
+            orbit.record_error(db,'ssh','probe','test1','Имя ПК\x07 не найдено',
+                               '\x1b[31mssh: Could not resolve hostname test1\r\nName or service not known\x1b[0m\x00')
+        item=orbit.action(dict(op='error-log'))['errors'][0]
+        self.assertNotIn('\x1b',item['detail'])
+        self.assertNotIn('\x00',item['detail'])
+        self.assertNotIn('\x07',item['summary'])
+        self.assertIn('Could not resolve hostname test1',item['detail'])
+        with orbit.database() as db:
+            db.execute("INSERT INTO pc(host,site) VALUES('fixfail.invalid',0)")
+            db.execute("INSERT INTO agents(pc,node,sshuser,adminpub,credential,ssh_job,ssh_until) VALUES(1,?,'demo',?,'tok',?,0)",
+                       (self.pub,self.pub,'b'*32))
+            ssh_fix.exchange(db,1,{'NodeHarbor-Check':'modes'})
+        fix_err=orbit.action(dict(op='error-log'))['errors'][0]
+        self.assertEqual(fix_err['source'],'ssh-fix')
+        self.assertEqual(fix_err['host'],'fixfail.invalid')
+        captured=[]
+        prev_hook=desk.on_error
+        desk.on_error=lambda host,summary,detail:captured.append((host,summary,detail))
+        try:
+            pane=desk.Pane(['/bin/sh','-c','echo "ssh: Could not resolve hostname test1: Name or service not known" >&2; exit 255'],'test1')
+            self.addCleanup(pane.close)
+            res={}
+            for _ in range(50):
+                res=pane.tick({})
+                if res['state']=='closed':
+                    break
+                time.sleep(.02)
+        finally:
+            desk.on_error=prev_hook
+        self.assertEqual(len(captured),1)
+        self.assertEqual(captured[0][0],'test1')
+        self.assertIn('Could not resolve hostname test1',captured[0][2])
+        self.assertIn('[rc=255]',captured[0][2])

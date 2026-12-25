@@ -173,18 +173,29 @@ def exchange(db,pc,headers,on_complete=None):
     if not job:
         return ''
     result=headers.get('NodeHarbor-Result','')
+    failed=False
     if row['ssh_until']<=time.time():
         note='Срок заявки истёк. Повторите проверку SSH.'
+        failed=True
     elif headers.get('NodeHarbor-Ack')==job and result in CHECKS:
         note=CHECKS[result]
+        failed=result in ('changed','unsafe','removed')
     elif check in ('changed','unsafe','removed'):
         note=CHECKS[check]
+        failed=True
     else:
         return job if check in CHECKS else ''
     db.execute("UPDATE agents SET ssh_job='',ssh_result=? WHERE pc=?",(note,pc))
     db.execute("UPDATE pc SET probed=0 WHERE id=?",(pc,))
     db.execute("INSERT INTO log(at,event) SELECT ?,host||' · '||? FROM pc WHERE id=?",
                (int(time.time()),note,pc))
+    if failed:
+        host_row=db.execute('SELECT host FROM pc WHERE id=?',(pc,)).fetchone()
+        if host_row:
+            detail=f"check={check} result={result} diag={diag}"
+            db.execute('INSERT INTO errors(at,kind,source,host,summary,detail) VALUES(?,?,?,?,?,?)',
+                       (int(time.time()),'ssh','ssh-fix',host_row[0],note[:300],detail[:1500]))
+            db.execute('DELETE FROM errors WHERE id <= (SELECT coalesce(max(id),0)-500 FROM errors)')
     if on_complete:
         on_complete()
     return ''

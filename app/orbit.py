@@ -41,6 +41,15 @@ def init():
           checked INTEGER DEFAULT 0, success INTEGER DEFAULT 0,
           error TEXT DEFAULT '', info TEXT DEFAULT '{}');
         CREATE TABLE IF NOT EXISTS log(id INTEGER PRIMARY KEY, at INTEGER, event TEXT);
+        CREATE TABLE IF NOT EXISTS errors(
+          id INTEGER PRIMARY KEY AUTOINCREMENT,
+          at INTEGER NOT NULL,
+          kind TEXT NOT NULL,
+          source TEXT NOT NULL,
+          host TEXT NOT NULL DEFAULT '',
+          summary TEXT NOT NULL,
+          detail TEXT NOT NULL DEFAULT ''
+        );
         """)
 
         access.initialize(db)
@@ -107,11 +116,27 @@ def log(db,event):
         event=operator.login+' · '+event
     db.execute('INSERT INTO log(at,event) VALUES(?,?)',(now(),event))
 
+def _clean_text(val,limit):
+    s=str(val or '').replace('\r\n','\n').replace('\r','\n')
+    s=re.sub(r'\x1b\[[0-9;?]*[ -/]*[@-~]','',s)
+    s=re.sub(r'[\x00-\x09\x0b-\x1f\x7f]','',s).strip()
+    return s[:limit]
+
+def record_error(db,kind,source,host,summary,detail=''):
+    kind=_clean_text(kind,32) or 'system'
+    source=_clean_text(source,48) or 'api'
+    host=_clean_text(host,253)
+    summary=_clean_text(summary,300) or 'Неизвестная ошибка'
+    detail=_clean_text(detail,1500)
+    db.execute('INSERT INTO errors(at,kind,source,host,summary,detail) VALUES(?,?,?,?,?,?)',
+               (now(),kind,source,host,summary,detail))
+    db.execute('DELETE FROM errors WHERE id <= (SELECT coalesce(max(id),0)-500 FROM errors)')
+
 def pcs(db=None):
     if db is None:
         with database() as conn:
             return pcs(conn)
-    result=[dict(r) for r in db.execute('SELECT pc.*,coalesce(agents.reported,0) AS reported,agents.credential IS NOT NULL AS paired,agents.sshuser,agents.node,agents.ssh_result,agents.ssh_diag,agents.ssh_until,coalesce(length(agents.ssh_job),0)>0 AS ssh_pending,agents.until AS invited FROM pc LEFT JOIN agents ON pc.id=agents.pc ORDER BY pc.id')]
+    result=[dict(r) for r in db.execute("SELECT pc.*,coalesce(agents.reported,0) AS reported,coalesce(agents.peer_ip,'') AS peer_ip,agents.credential IS NOT NULL AS paired,agents.sshuser,agents.node,agents.ssh_result,agents.ssh_diag,agents.ssh_until,coalesce(length(agents.ssh_job),0)>0 AS ssh_pending,agents.until AS invited FROM pc LEFT JOIN agents ON pc.id=agents.pc ORDER BY pc.id")]
     for pc in result:
         node=pc.pop('node')
         if node:
@@ -226,7 +251,7 @@ def regroup(db,d):
     return structure.regroup(db,d,log)
 
 
-def save(db,d,edit=False):
+def save(db,d,edit=False,allow_host_change=False):
     person=d.get('person',None if edit else '')
     if person is not None:
         if type(person)!=str or len(person)>160 or not person.isprintable():
@@ -252,13 +277,28 @@ def save(db,d,edit=False):
     if type(sector)!=int or (sector and not any(x['id']==sector and x['org']==org for x in sectors(db))):
         raise ValueError('Выберите сектор этой организации.')
     if edit:
-        old=db.execute('SELECT pinned,site,sector FROM pc WHERE id=?',(d.get('id'),)).fetchone()
-        if old and old['pinned'] and (old['site']!=site or old['sector']!=sector):
-            raise ValueError('ПК закреплён. Снимите замок в разделе «Организации».')
-        if not db.execute('UPDATE pc SET room=coalesce(?,room),site=?,sector=?,label=?,person=coalesce(?,person) WHERE id=? AND host=?',
-                          (room,site,sector,label,person,d.get('id'),host)).rowcount:
+        old=db.execute('SELECT host,pinned,site,sector,is_local FROM pc WHERE id=?',(d.get('id'),)).fetchone()
+        if not old:
             raise ValueError('Запись не найдена')
-        log(db,host+' · Карточка изменена · '+group)
+        if old['pinned'] and (old['site']!=site or old['sector']!=sector):
+            raise ValueError('ПК закреплён. Снимите замок в разделе «Организации».')
+        if old['host']!=host:
+            if not allow_host_change or old['is_local']:
+                raise ValueError('Изменение адреса SSH недоступно для этой записи.')
+            if old['pinned']:
+                raise ValueError('ПК закреплён. Снимите замок в разделе «Организации».')
+            if re.match(r'^(localhost([.]|$)|127[.]|0[.])',host,re.I):
+                raise ValueError('Укажите сетевой адрес удалённого ПК.')
+            db.execute("""UPDATE pc SET host=?,room=coalesce(?,room),site=?,sector=?,label=?,person=coalesce(?,person),
+                          link='',probed=0,ssh_hint='' WHERE id=?""",
+                       (host,room,site,sector,label,person,d.get('id')))
+            desk.detach_remote(d.get('id'))
+            log(db,old['host']+' → '+host+' · Изменён адрес SSH · '+group)
+        else:
+            if not db.execute('UPDATE pc SET room=coalesce(?,room),site=?,sector=?,label=?,person=coalesce(?,person) WHERE id=? AND host=?',
+                              (room,site,sector,label,person,d.get('id'),host)).rowcount:
+                raise ValueError('Запись не найдена')
+            log(db,host+' · Карточка изменена · '+group)
     else:
         db.execute('INSERT INTO pc(host,label,site,person,sector,room) VALUES(?,?,?,?,?,?)',(host,label,site,person or '',sector,room or ''))
         log(db,host+' · Добавлен в группу '+group)
@@ -316,6 +356,13 @@ def start_role(role,cfg):
         viewers.console['/console']=viewers.console.pop('/')
         access.enable_identity(DATA,SSH)
         receiver.on_ssh_event=wake.set
+        def _desk_error(host,summary,detail):
+            try:
+                with database() as db:
+                    record_error(db,'ssh','terminal',host,summary,detail)
+            except sqlite3.Error:
+                pass
+        desk.on_error=_desk_error
         if cfg.get('enabled'):
             try:
                 receiver.start(DATA,database,cfg['host'],cfg['port'])
@@ -804,6 +851,19 @@ def action(d):
                 WHERE event LIKE ? ESCAPE '\\' OR event LIKE ? ESCAPE '\\'
                 ORDER BY id DESC LIMIT 25""",(esc+' · %','% · '+esc+' · %')).fetchall()
         return dict(events=[dict(r) for r in rows])
+    if op=='error-log':
+        if getattr(operator,'login',None):
+            raise ValueError('Журнал ошибок доступен только владельцу.')
+        with database() as db:
+            rows=db.execute('SELECT * FROM errors ORDER BY id DESC LIMIT 200').fetchall()
+        return dict(errors=[dict(r) for r in rows])
+    if op=='error-clear':
+        if getattr(operator,'login',None):
+            raise ValueError('Журнал ошибок доступен только владельцу.')
+        with database() as db:
+            db.execute('DELETE FROM errors')
+            log(db,'Очищен журнал ошибок')
+        return {}
     if op=='state':
         with database() as db:
             db.execute('BEGIN')
@@ -811,8 +871,10 @@ def action(d):
             rows=pcs(db)
             items=sectors(db)
             events=[dict(r) for r in db.execute('SELECT * FROM log ORDER BY id DESC LIMIT 200')]
+            err_count=db.execute('SELECT count(*) FROM errors').fetchone()[0]
         exp=receiver.cert_expiry(DATA)
         return dict(revision=topology(sites,rows,items),sectors=items,sites=sites,rows=rows,events=events,
+                    errorCount=err_count,
                     server=dict(name=socket.gethostname(),minutes=schedule(),receiving=bool(receiver.listener),
                                 tmux=os.access('/usr/bin/tmux',os.X_OK),certExpires=exp,
                                 certDaysLeft=int((exp-now())//86400) if exp else None))
@@ -855,7 +917,7 @@ def action(d):
             db.execute('BEGIN IMMEDIATE')
             if op=='edit' and 'revision' in d and topology(directory(db),pcs(db),sectors(db))!=d['revision']:
                 raise ValueError('Реестр изменился. Откройте карточку повторно.')
-            save(db,d,op=='edit')
+            save(db,d,op=='edit',allow_host_change=(op=='edit' and not getattr(operator,'login',None)))
         wake.set()
         return {}
     if op=='desk-open':
@@ -969,6 +1031,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
             self.headers.get('Origin')!='http://'+self.server.addr or
             not secrets.compare_digest(self.headers.get('Authorization','').encode(),('Bearer '+TOKEN).encode())):
             return self.reply(403,b'{}')
+        d={}
         try:
             n=int(self.headers.get('Content-Length','0'))
             if not 0<n<=2097152:
@@ -981,7 +1044,13 @@ class Handler(http.server.BaseHTTPRequestHandler):
             result={'error':'Этот SSH-адрес уже зарегистрирован'}
         except ValueError as e:
             result={'error':str(e)}
-        except Exception:
+        except Exception as exc:
+            try:
+                src=str(d.get('op','api')) if isinstance(d,dict) else 'api'
+                with database() as db:
+                    record_error(db,'system',src,'',type(exc).__name__+': '+str(exc),'')
+            except Exception:
+                pass
             result={'error':'Ошибка операции. Проверьте доступ к файлам и терминалу.'}
         self.reply(200,json.dumps(result).encode())
 

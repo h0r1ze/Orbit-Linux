@@ -14,6 +14,7 @@ import time
 
 groups = {}
 lock = threading.RLock()
+on_error = None
 
 
 def resize(fd, cols, rows):
@@ -25,9 +26,11 @@ def resize(fd, cols, rows):
 
 class Pane:
     def __init__(self, ssh, host):
+        self.host = host
         self.fd, slave = pty.openpty()
         self.pending = bytearray()
         self.intro = bytearray()
+        self.last_intro = ''
         self.interacted = False
         self.ready = False
         self.diagnostic = ''
@@ -53,6 +56,7 @@ class Pane:
             os.close(self.fd)
             self.fd = None
             self.pending.clear()
+            self.last_intro = self.intro.decode('utf-8', 'replace').strip()
             self.intro.clear()
             if self.proc.poll() is None:
                 self.proc.kill()
@@ -94,6 +98,11 @@ class Pane:
             hint=self.diagnostic or ssh_help.GENERIC
             if self.proc.returncode==255 or (hint!=ssh_help.GENERIC and self.proc.returncode not in (0,-9)):
                 self.hint=hint
+                if on_error:
+                    try:
+                        on_error(self.host,self.hint,f"{self.last_intro} [rc={self.proc.returncode}]".strip())
+                    except Exception:
+                        pass
             self.diagnostic=None
         return dict(state=state, hint=self.hint, data=base64.b64encode(data).decode('ascii'))
 

@@ -39,22 +39,32 @@ def probe(pc,ctx):
         return
     args=ctx.ssh_for(pc['host'])+['-T','-oBatchMode=yes','-oRemoteCommand=none','-oLogLevel=ERROR',
               '-oConnectionAttempts=1',pc['host'],'true']
+    raw_detail=''
     try:
         result=subprocess.run(args,stdin=subprocess.DEVNULL,stdout=subprocess.DEVNULL,
                               stderr=subprocess.PIPE,timeout=12,env=dict(os.environ,LC_ALL='C'))
         status='up' if result.returncode==0 else 'error'
         hint=ssh_help.explain(result.stderr) if result.returncode else ''
+        if result.returncode:
+            raw_detail=(result.stderr.decode('utf-8','replace').strip()+f' [rc={result.returncode}]').strip()
         if result.returncode==255 and any(msg in result.stderr.lower() for msg in NETWORK_ERRORS):
             status='down'
     except subprocess.TimeoutExpired:
         status='down'
         hint=ssh_help.explain(b'timed out')
-    except OSError:
+        raw_detail='timeout'
+    except OSError as exc:
         status='error'
         hint=ssh_help.explain(b'not installed')
+        raw_detail=str(exc)
+    t=ctx.now()
     with ctx.database() as db:
         db.execute('BEGIN IMMEDIATE')
-        record(db,pc,status,ctx.now(),ctx.log,hint)
+        old=db.execute('SELECT link,probed,ssh_hint FROM pc WHERE id=?',(pc['id'],)).fetchone()
+        record(db,pc,status,t,ctx.log,hint)
+        if status!='up' and old and old['probed']<=t and (old['link']!=status or old['ssh_hint']!=hint):
+            if hasattr(ctx,'record_error'):
+                ctx.record_error(db,'ssh','probe',pc['host'],hint or status,raw_detail)
 
 
 def poll(ctx,force=False):
@@ -148,6 +158,8 @@ def check(pc,ctx):
                        (json.dumps(vpn),ctx.now(),pc['id'],pc['vpn_id'],pc['vpn_source']))
         if info and not pc.get('is_local'):
             record(db,pc,'up',t,ctx.log)
+        if error and hasattr(ctx,'record_error'):
+            ctx.record_error(db,'ssh' if error=='Ошибка SSH' else 'collect','collect',pc['host'],error,'')
         ctx.log(db,pc['host']+' · '+(error or 'Сведения обновлены'))
     return not error
 
@@ -193,27 +205,34 @@ def test_access(pc,ctx):
                               stderr=subprocess.PIPE,timeout=12,env=dict(os.environ,LC_ALL='C'))
     except subprocess.TimeoutExpired:
         detail='Истекло время ожидания. Проверьте маршрут и доступ через ViPNet.'
-        if not pc.get('is_local'):
-            with ctx.database() as db:
-                db.execute('BEGIN IMMEDIATE')
+        with ctx.database() as db:
+            db.execute('BEGIN IMMEDIATE')
+            if not pc.get('is_local'):
                 record(db,pc,'down',ctx.now(),ctx.log,detail)
+            if hasattr(ctx,'record_error'):
+                ctx.record_error(db,'ssh','test-access',host,detail,'timeout')
         return dict(ok=False,detail=detail)
-    except OSError:
+    except OSError as exc:
         detail='Не удалось запустить клиент /usr/bin/ssh. Проверьте установку OpenSSH.'
-        if not pc.get('is_local'):
-            with ctx.database() as db:
-                db.execute('BEGIN IMMEDIATE')
+        with ctx.database() as db:
+            db.execute('BEGIN IMMEDIATE')
+            if not pc.get('is_local'):
                 record(db,pc,'error',ctx.now(),ctx.log,detail)
+            if hasattr(ctx,'record_error'):
+                ctx.record_error(db,'ssh','test-access',host,detail,str(exc))
         return dict(ok=False,detail=detail)
     if result.returncode:
         hint=ssh_help.explain(result.stderr)
         status='error'
         if result.returncode==255 and any(msg in result.stderr.lower() for msg in NETWORK_ERRORS):
             status='down'
-        if not pc.get('is_local'):
-            with ctx.database() as db:
-                db.execute('BEGIN IMMEDIATE')
+        raw_detail=(result.stderr.decode('utf-8','replace').strip()+f' [rc={result.returncode}]').strip()
+        with ctx.database() as db:
+            db.execute('BEGIN IMMEDIATE')
+            if not pc.get('is_local'):
                 record(db,pc,status,ctx.now(),ctx.log,hint)
+            if hasattr(ctx,'record_error'):
+                ctx.record_error(db,'ssh','test-access',host,hint,raw_detail)
         return dict(ok=False,detail=hint)
     if not pc.get('is_local'):
         with ctx.database() as db:
@@ -221,8 +240,11 @@ def test_access(pc,ctx):
             record(db,pc,'up',ctx.now(),ctx.log)
     try:
         info,error=execute(host,ctx)
-    except (OSError,ValueError,subprocess.TimeoutExpired,RecursionError):
-        info=None
+    except (OSError,ValueError,subprocess.TimeoutExpired,RecursionError) as exc:
+        info,error=None,str(exc)
     if not info:
+        if hasattr(ctx,'record_error'):
+            with ctx.database() as db:
+                ctx.record_error(db,'collect','test-access',host,'SSH-вход прошёл, сбор не удался.',error)
         return dict(ok=False,detail='SSH-вход прошёл. Сбор не удался. Проверьте /usr/bin/python3, доступ к /proc и вывод при входе.')
     return dict(ok=True,detail='Вход по SSH и пробный сбор прошли. Имя в отчёте: '+json.loads(info)['hostname'])

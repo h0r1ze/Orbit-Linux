@@ -170,8 +170,19 @@ aside{overflow-y:auto}
 #cards button span{display:none}
 #network button.help{background:#fff0eb;color:#a23426}
 #logBar{display:flex;align-items:center;gap:10px;padding:16px 20px;flex-wrap:wrap;border-bottom:1px solid #edf0f5}
+#logBar [hidden]{display:none!important}
+.logTabs button{border:0;background:transparent;color:#4f627d;padding:7px 12px;font-size:13px}
+.logTabs [aria-selected=true]{color:#006e66;background:white;box-shadow:0 1px 5px #16395d22}
 #logSearch{flex:1;min-width:180px}
+#logBar button{font-size:13px;padding:8px 12px}
 #logCount{margin-left:auto;color:#66798f;font-size:13px}
+.errKind{font-size:11px;font-weight:600;padding:3px 9px}
+.errKind.ssh{background:#fff3dc;color:#965008}
+.errKind.collect{background:#ffedf1;color:#b53046}
+.errKind.system{background:#e8eef8;color:#284a70}
+.errTable td{vertical-align:top}
+.errTable .errMsg{white-space:normal;min-width:260px;max-width:620px;overflow-wrap:anywhere}
+pre.errDetail{margin:6px 0 0;padding:8px 10px;background:#f4f7fb;border:1px solid #dce5ed;border-radius:8px;font:12px/1.45 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;color:#263c54;white-space:pre-wrap;overflow-wrap:anywhere;max-height:180px;overflow:auto}
 .chRow{display:flex;flex-wrap:wrap;gap:5px;align-items:center;margin-bottom:4px}
 button.sshPill{border:0;font-weight:600;padding:3px 9px;font-size:12px;border-radius:18px}
 button.sshPill:hover{filter:brightness(.95)}
@@ -180,3 +191,7 @@ button.sshPill:hover{filter:brightness(.95)}
 #exportCSV{font-size:13px;padding:9px 12px}
 .diagWarn{margin:10px 0}
 .diagWarn p{margin:4px 0;color:#7f3b00}
+.ipHints{display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin:-8px 0 12px;font-size:12px;color:#3d5b76}
+.ipHint{padding:4px 10px;font-size:12px;border-radius:16px;background:#e8f4f2;color:#006958;border:1px solid #9fd4c8;margin:0}
+.ipHint:hover{background:#d4efe9;border-color:#008e82}
+#sshReason+.diagWarn+.ipHints,.diagWarn+.ipHints,#sshReason+.ipHints{margin:8px 0}

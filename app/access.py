@@ -39,7 +39,7 @@ def initialize(db):
     CREATE TRIGGER IF NOT EXISTS remove_agent AFTER DELETE ON pc BEGIN DELETE FROM agents WHERE pc=OLD.id; END;
     """)
     fields={r['name'] for r in db.execute('PRAGMA table_info(agents)')}
-    for field in ('adminpub','sshuser','node','app_version','update_state'):
+    for field in ('adminpub','sshuser','node','app_version','update_state','peer_ip'):
         if field not in fields:
             db.execute('ALTER TABLE agents ADD COLUMN '+field+' TEXT')
     names={r['name'] for r in db.execute('PRAGMA table_info(pc)')}
