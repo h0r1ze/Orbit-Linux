@@ -49,7 +49,7 @@ async function api(op,args={}){
   return out
  }
  const res=await fetch('/api',{method:'POST',headers:{'X-Orbit-Session':panelSession,Authorization:'Bearer '+token,'Content-Type':'application/json'},body:JSON.stringify({op,...args})});
- if(!res.ok)throw Error('Откройте консоль заново через orbit.py');
+ if(!res.ok)throw Error('Откройте консоль заново через start.sh');
  const out=await res.json();if(out.locked&&unlocked){unlocked=false;sessionStorage.removeItem('orbitSession');location.reload()}if(out.error)throw Error(out.error);return out
 }
 const restartMessage='Запущена прежняя версия сервера Орбиты. Завершите её через Ctrl+C в терминале, запустите sh start.sh и войдите в новой вкладке.';
@@ -95,18 +95,20 @@ function render(){
  const counts=groups.map((_,i)=>rows.filter(r=>r.site===i).length), journal=view===-2;
  const nav=(v,n,title,count='')=>'<button data-view="'+v+'" class="'+(view===v?'active':'')+'">'+icon(n)+esc(title)+'<b>'+count+'</b></button>';
  $('nav').innerHTML=nav(-1,0,'Компьютеры',rows.length)+nav(-2,1,'Журнал');
- const tree=view==='tree', admins=view==='admins';
+ const tree=view==='tree', admins=view==='admins',updatesPage=view==='updates';
+ $('updates').classList.toggle('active',updatesPage);$('updatePage').hidden=!updatesPage;
  $('admins').classList.toggle('active',admins);
  $('adminPage').hidden=!admins;
  if(!admins)$('adminPage').replaceChildren();
  $('organizations').innerHTML=icon(2)+'Организации<b>'+orgs.filter(o=>o!=='Без организации').length+'</b>';
  $('organizations').classList.toggle('active',tree);
  $('treePage').hidden=!tree;
- $('list').closest('article').hidden=tree||admins;
+ $('list').closest('article').hidden=tree||admins||updatesPage;
  $('sites').innerHTML=orgs.flatMap(o=>sites.filter(s=>s.org===o).map(s=>nav(s.id,2,groups[s.id],counts[s.id]))).join('');
  $('title').textContent=journal?'Журнал действий':groups[view]|| orgs[-view-3]||'Компьютеры';
- for(const id of ['hub','bulk','network','bar','actions','cards'])$(id).style.display=journal||tree||admins?'none':'';
+ for(const id of ['hub','bulk','network','bar','actions','cards'])$(id).style.display=journal||tree||admins||updatesPage?'none':'';
  $('note').textContent=journal?'Последние 200 событий.':'Проверка SSH примерно раз в минуту. «Нет связи» может означать отключение ПК, сбой сети, ViPNet или SSH.';
+ if(updatesPage){$('title').textContent='Обновления';$('note').textContent='';return}
  if(admins){$('title').textContent='Администраторы';$('note').textContent='';return}
  if(tree){
   $('title').textContent='Организации';$('note').textContent='';

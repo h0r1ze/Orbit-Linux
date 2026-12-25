@@ -73,7 +73,7 @@ async function unlock(result={}){
  if(result.session){panelSession=result.session;sessionStorage.setItem('orbitSession',panelSession)}
  unlocked=true;roleName='server';lastTouch=Date.now();
  $('gateBox').replaceChildren();document.body.classList.remove('locked');
- await load();if(!delegated)checkHealth();
+ await load();if(!delegated){checkHealth();refreshUpdates()}
  if(result.recovered){notify('Резервный код использован. Настройте 2FA заново.');manage()}
 }
 let loginClock;
@@ -228,13 +228,13 @@ function pair(back){
 }
 function clientPage(){
  roleName='client';clearInterval(clientTimer);
- gate('Клиент «Орбиты»','<div id="clientState"></div><p>Отправка каждые 5 минут, повтор при ошибке через минуту. Пока процесс работает, вкладку можно закрыть.</p><button hidden id="removeSSH">Удалить доступ SSH</button><button id="immediate" class="primary">Отправить сейчас</button><button id="replace">Заменить приглашение</button> <button id="clientCheck">Самодиагностика</button>');
+ gate('Клиент «Орбиты»','<div id="clientState"></div><p>По команде владельца клиент устанавливает подписанные обновления Орбиты с сервера. Отправка каждые 5 минут, повтор при ошибке через минуту. Пока процесс работает, вкладку можно закрыть.</p><button hidden id="removeSSH">Удалить доступ SSH</button><button id="immediate" class="primary">Отправить сейчас</button><button id="replace">Заменить приглашение</button> <button id="clientCheck">Самодиагностика</button>');
  const refresh=async()=>{
   const r=await api('client-status');
   if(!$('clientState'))return;
   $('removeSSH').hidden=!r.grant;
   $('replace').disabled=!!r.grant;
-  $('clientState').innerHTML='<div class="gateRow">Имя в реестре<b>'+esc(r.name)+'</b></div><div class="gateRow">HTTPS<b>'+esc(r.host)+':'+r.port+'</b></div><div class="gateRow">Последний успех<b>'+date(r.last)+'</b></div><p class="badge '+(r.status==='Отчёт принят сервером'?'up':'unknown')+'">'+esc(r.status)+'</p><details><summary>Отпечаток сертификата</summary><code>'+esc(r.fingerprint)+'</code></details>'+
+  $('clientState').innerHTML='<div class="gateRow">Орбита · версия<b>'+esc(r.version)+'</b></div><div class="gateRow">Имя в реестре<b>'+esc(r.name)+'</b></div><div class="gateRow">HTTPS<b>'+esc(r.host)+':'+r.port+'</b></div><div class="gateRow">Последний успех<b>'+date(r.last)+'</b></div><p class="badge '+(r.status==='Отчёт принят сервером'?'up':'unknown')+'">'+esc(r.status)+'</p><details><summary>Отпечаток сертификата</summary><code>'+esc(r.fingerprint)+'</code></details>'+
    (r.grant?'<div class="box"><h3>SSH · '+esc(r.grant.user)+'</h3><p>Доступ с '+esc(r.host)+' · ключ администратора</p><code>'+esc(r.grant.admin)+'</code><p>Ключ этого компьютера</p><code>'+esc(r.grant.node)+'</code><p>Перед заменой приглашения удалите доступ SSH.</p></div>':r.sshError?'<p>Ключ SSH не добавлен. '+esc(r.sshError)+'</p>':'<p>Привязка только для отчётов</p>')
  };
  const update=()=>refresh().catch(e=>{if($('gateErr'))$('gateErr').textContent=e.message});

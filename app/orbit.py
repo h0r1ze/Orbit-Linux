@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Multi-user Linux inventory console."""
-import transfer, collect, socket, access, receiver, enrollment, viewers, recovery
+import updates, transfer, collect, socket, access, receiver, enrollment, viewers, recovery
 import csv, threading, sys, desk, doctor, repair
 import argparse, concurrent.futures, datetime, fcntl, http.server, json, os, pathlib, re
 import secrets, selectors, shlex, shutil, sqlite3, subprocess, time, webbrowser
@@ -660,6 +660,7 @@ def start_role(role,cfg):
                 receiver.start(DATA,database,cfg['host'],cfg['port'])
             except (OSError,ValueError):
                 receiver.listen_error='Приём HTTPS не запущен. Проверьте адрес интерфейса, порт и сертификат.'
+        threading.Thread(target=updates.monitor,args=(stopping,),daemon=True).start()
         for fn in (scheduled_sync,monitor):
             threading.Thread(target=fn,daemon=True).start()
     if role=='client':
@@ -764,7 +765,7 @@ def route(d,key):
                 if op=='send-now':
                     receiver.retry.set()
                 return dict(grant=cfg.get('grant'),sshError=cfg.get('sshError'),name=cfg['name'],host=cfg['host'],port=cfg['port'],last=cfg.get('last',0),
-                            fingerprint=receiver.fingerprint(cfg['certificate']),status=receiver.last_result)
+                            fingerprint=receiver.fingerprint(cfg['certificate']),status=receiver.last_result,version=updates.VERSION)
             if role=='server' and op in ('recover-finish','recover-cancel'):
                 result=recovery.complete(d,db,cfg,DATA,log)
                 if 'session' in result:
@@ -789,6 +790,13 @@ def route(d,key):
                 desk.shutdown()
                 log(db,'Выход из панели')
                 return {}
+            if op=='update-status':
+                return updates.status(db)
+            if op in ('update-check','update-all'):
+                updates.begin(op=='update-all',d.get('version'))
+                return {}
+            if updates.restart.is_set() and op not in ('state','desk-close'):
+                raise ValueError('Орбита перезапускается.')
             if op in ('export-users','export-staff','import-file'):
                 return transfer.process(db,d,cfg['login'],save)
             if op=='enable-network':
@@ -961,7 +969,7 @@ def remote_action(d,key,login,scope):
         if op=='desk-close':
             desk.close(d.get('sid'),key)
             return {}
-        if op!='desk-open':
+        if op!='desk-open' or updates.restart.is_set():
             raise ValueError('Для этого действия нужна локальная панель владельца.')
         ids=d.get('ids')
         if type(ids)!=list or not ids or any(type(i)!=int for i in ids) or len(set(ids))!=len(ids):
@@ -1117,6 +1125,8 @@ def action(d):
         wake.set()
         return {}
     if op=='desk-open':
+        if updates.restart.is_set():
+            raise ValueError('Сервер обновляется.')
         selected=targets(d.get('ids'))
         with database() as db:
             log(db,'Встроенный SSH · '+', '.join(r['host'] for r in selected))
@@ -1177,14 +1187,14 @@ class Handler(http.server.BaseHTTPRequestHandler):
     def load_ui():
         # Keep the application and its interface on the same release until restart.
         files={'/':('index.html','text/html'),'/app.js':('app.js','text/javascript'),'/style.css':('style.css','text/css')}
-        for name in ('transfer.js','roles.js','roles.css','guide.js','guide.css','channel.css','channel.js','setup.css','setup.js','xterm.js','xterm.css','addon-fit.js','desk.js','desk.css'):
+        for name in ('updates.js','updates.css','transfer.js','roles.js','roles.css','guide.js','guide.css','channel.css','channel.js','setup.css','setup.js','xterm.js','xterm.css','addon-fit.js','desk.js','desk.css'):
             files['/'+name]=(name,'text/css' if name.endswith('.css') else 'text/javascript')
-        docs={'/guide.md':'README.md'}
-        for name in ('scope','admins','roles','setup','repair','vipnet','terminal','selection','embedded'):
-            docs['/guide/'+name+'.png']=name+'.png'
+        docs={'/guide.md':'docs/guide.md'}
+        for name in ('updates','scope','admins','roles','setup','repair','vipnet','terminal','selection','embedded'):
+            docs['/guide/'+name+'.png']='docs/images/'+name+'.png'
         assets={url:((ROOT/'static'/name).read_bytes(),mime) for url,(name,mime) in files.items()}
         for url,name in docs.items():
-            assets[url]=((ROOT/name).read_bytes(),'image/png' if name.endswith('.png') else 'text/plain')
+            assets[url]=((ROOT.parent/name).read_bytes(),'image/png' if name.endswith('.png') else 'text/plain')
         return assets
 
     def do_GET(self):
@@ -1269,23 +1279,45 @@ if __name__=='__main__':
         raise SystemExit(0 if sync(pcs()) else 1)
     instance_lock=(DATA/'process.lock').open('a')
     try:
-        fcntl.flock(instance_lock,fcntl.LOCK_EX|fcntl.LOCK_NB)
+        if not os.environ.get('ORBIT_SUPERVISED'):
+            fcntl.flock(instance_lock,fcntl.LOCK_EX|fcntl.LOCK_NB)
     except BlockingIOError:
         raise SystemExit('Орбита уже работает. Для обновления завершите работу в прежнем терминале клавишами Ctrl+C и снова запустите sh start.sh. Закрытия вкладки недостаточно.')
+    if os.environ.get('ORBIT_TRIAL') and (role!=os.environ['ORBIT_TRIAL'] or doctor.integrity()):
+        raise SystemExit('Проверка роли или файлов обновления не пройдена.')
+    ui=None
+    def stop_update():
+        stopping.set()
+        wake.set()
+        receiver.retry.set()
+        if ui:
+            ui.shutdown()
+    def ready():
+        fd=os.environ.pop('ORBIT_READY',None)
+        if fd:
+            os.write(int(fd),b'1')
+            os.close(int(fd))
+    updates.shutdown=stop_update
+    updates.blocked=lambda: bool(desk.groups or repair.progress['busy'])
     start_role(role,cfg)
+    if os.environ.get('ORBIT_TRIAL')=='server' and cfg.get('enabled') and not receiver.listener:
+        raise SystemExit('Не удалось запустить HTTPS после обновления.')
     threading.Thread(target=desk.reap,args=(stopping,),daemon=True).start()
     threading.Thread(target=session_watch,daemon=True).start()
     if args.headless:
+        ready()
         try:
             stopping.wait()
         except KeyboardInterrupt:
             stopping.set()
-            receiver.stop()
-        raise SystemExit(0)
+        receiver.stop()
+        raise SystemExit(75 if updates.restart.is_set() else 0)
     with http.server.ThreadingHTTPServer(('127.0.0.1',0),Handler) as server:
         server.assets=Handler.load_ui()
         server.assets['/collect.py']=((ROOT/'collect.py').read_bytes(),'text/plain')
         server.addr='127.0.0.1:'+str(server.server_port)
+        ui=server
+        ready()
         url='http://'+server.addr+'/#'+TOKEN
         if args.no_browser or not webbrowser.open(url):
             print(url,flush=True)
@@ -1298,3 +1330,6 @@ if __name__=='__main__':
         finally:
             desk.shutdown()
             receiver.stop()
+
+    if updates.restart.is_set():
+        raise SystemExit(75)

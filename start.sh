@@ -35,9 +35,17 @@ if [ "$#" -eq 0 ]; then
     if ! command -v sha256sum >/dev/null 2>&1; then bootstrap coreutils; fi
 fi
 command -v sha256sum >/dev/null 2>&1 || fail 'Нужна утилита sha256sum из coreutils.'
-sha256sum --quiet -c files.sha256 || fail 'Не пройдена проверка файлов. Распакуйте полную копию архива.'
+current="$HOME/.local/opt/orbit/current"
+if [ -f "$current/app/VERSION" ] && [ -f app/VERSION ]; then
+    newer=$(cat "$current/app/VERSION")
+    here=$(cat app/VERSION)
+    if [ "$newer" != "$here" ] && [ "$(printf "%s\n" "$newer" "$here" | sort -V | tail -1)" = "$newer" ]; then
+        exec sh "$current/start.sh" "$@"
+    fi
+fi
+sha256sum --quiet -c packaging/files.sha256 || fail 'Не пройдена проверка файлов. Распакуйте полную копию архива.'
 if ! python_ready && [ "$#" -eq 0 ]; then
     bootstrap python3
 fi
 python_ready || fail 'Нужен Python 3.9+ с модулями sqlite3, pty и http.server. Проверьте версию в репозитории ОС.'
-exec python3 -B orbit.py "$@"
+exec python3 -B app/supervisor.py "$@"

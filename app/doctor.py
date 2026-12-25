@@ -24,16 +24,16 @@ def collect():
 
 def integrity():
     wrong = []
-    for line in (ROOT/'files.sha256').read_text(encoding='ascii').splitlines():
+    for line in (ROOT.parent/'packaging/files.sha256').read_text(encoding='ascii').splitlines():
         digest, name = line.split('  ', 1)
-        path = ROOT/name
+        path = ROOT.parent/name
         if not path.is_file() or hashlib.sha256(path.read_bytes()).hexdigest() != digest:
             wrong.append(name)
     return wrong
 
 
 def launcher():
-    path = str(ROOT/'start.sh')
+    path = str(ROOT.parent/'start.sh')
     if not path.isprintable() or any(c in path for c in '"$%`\\'):
         raise ValueError('Для ярлыка переместите программу в папку без специальных символов.')
     return ('[Desktop Entry]\nType=Application\nName=Орбита Linux\n'
@@ -94,7 +94,7 @@ def diagnose(folder, database):
         private=False
     add(local,'Права доступа',private,'Каталог 0700 · база 0600','Выполните настройку прав от владельца базы.')
     info = {}
-    if 'collect.py' not in wrong and 'files.sha256' not in wrong:
+    if 'app/collect.py' not in wrong and 'files.sha256' not in wrong:
         try:
             info=collect()
         except (OSError,ValueError,subprocess.SubprocessError):

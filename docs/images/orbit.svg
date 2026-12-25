@@ -1,0 +1,28 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1280" height="294" viewBox="0 0 1280 294" role="img" aria-labelledby="name">
+<title id="name">Орбита для Linux</title>
+<defs>
+ <linearGradient id="sky" x2="1" y2=".25"><stop stop-color="#0d2039"/><stop offset=".7" stop-color="#123956"/><stop offset="1" stop-color="#086967"/></linearGradient>
+ <radialGradient id="planet" cx=".35" cy=".2" r=".8"><stop stop-color="#a1fff1"/><stop offset=".65" stop-color="#22d6bc"/><stop offset="1" stop-color="#008a88"/></radialGradient>
+ <pattern id="grid" width="25" height="25" patternUnits="userSpaceOnUse"><circle cx="2" cy="2" r="1.15" fill="#c6fffb" opacity=".16"/></pattern>
+ <clipPath id="frame"><rect width="1280" height="294" rx="26"/></clipPath>
+</defs>
+<g clip-path="url(#frame)">
+ <rect width="1280" height="294" fill="url(#sky)"/>
+ <rect x="653" width="627" height="294" fill="url(#grid)"/>
+ <g transform="translate(1010 148) rotate(-23)" fill="none" stroke="#abfff1">
+  <ellipse rx="420" ry="153" opacity=".23"/>
+  <ellipse rx="348" ry="109" opacity=".44"/>
+  <ellipse rx="225" ry="63" stroke-width="2.5"/>
+  <circle r="105" fill="url(#planet)" stroke="none"/>
+  <path d="M-225 0A225 63 0 0 0 225 0" stroke-width="3.5"/>
+  <circle cx="-302" cy="-54" r="10" fill="#64f8db" stroke="none"/>
+  <circle cx="207" cy="24.8" r="14" fill="#fff" stroke="none"/>
+  <circle cx="-188" cy="34.5" r="6" fill="#fff" stroke="none"/>
+ </g>
+ <g font-family="DejaVu Sans,Arial,sans-serif">
+  <text x="66" y="65" font-size="18" font-weight="bold" letter-spacing="4" fill="#6ef0d3">ORBIT  /  LINUX</text>
+  <text x="60" y="168" font-size="103" font-weight="bold" letter-spacing="-4" fill="white">Орбита</text>
+  <text x="66" y="236" font-size="28" fill="#d2e8fa">Инвентаризация и управление компьютерами</text>
+ </g>
+</g>
+</svg>

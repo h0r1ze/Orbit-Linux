@@ -11,7 +11,7 @@ import threading
 import time
 
 import access, enrollment, viewers
-import collect
+import collect, updates
 
 FIELDS=set(collect.BASE+collect.EXTRA+collect.VPN)
 listener=None
@@ -133,6 +133,8 @@ class Reports(http.server.BaseHTTPRequestHandler):
     def log_message(self,*args):
         pass
     def do_GET(self):
+        if self.path.startswith('/updates/'):
+            return updates.serve(self)
         viewers.dispatch(self)
     def do_POST(self):
         if self.path=='/view/api':
@@ -156,12 +158,22 @@ class Reports(http.server.BaseHTTPRequestHandler):
             info=json.loads(raw)
             with self.server.database() as db:
                 accepted=receive(db,pc,token[7:],self.headers.get('Orbit-Invite',''),info,request)
+                if accepted:
+                    ver=self.headers.get('Orbit-Version','')
+                    phase=self.headers.get('Orbit-State','')
+                    if not re.fullmatch(r'[0-9]{1,6}\.[0-9]{1,6}\.[0-9]{1,6}',ver):
+                        ver=''
+                    if phase not in ('idle','current','failed','rollback','busy','download'):
+                        phase=''
+                    db.execute('UPDATE agents SET app_version=?,update_state=? WHERE pc=?',(ver,phase,pc))
             status=204 if accepted else 403
         except (ValueError,TypeError,KeyError,RecursionError):
             status=400
         except Exception:
             status=503
         self.send_response(status)
+        if status==204 and updates.active():
+            self.send_header('Orbit-Update',updates.active())
         if status==204 and request:
             self.send_header('Orbit-Key',request['confirmed'])
         self.send_header('Content-Length','0')
@@ -219,7 +231,7 @@ def stop():
     listen_error=''
 
 
-def post(config,report,request=None):
+def connection(config):
     ctx=ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
     ctx.minimum_version=ssl.TLSVersion.TLSv1_2
     ctx.load_verify_locations(cadata=config['certificate'])
@@ -228,7 +240,30 @@ def post(config,report,request=None):
         conn.connect()
         if conn.sock.getpeercert(binary_form=True)!=ssl.PEM_cert_to_DER_cert(config['certificate']):
             raise ssl.SSLError('Certificate mismatch')
-        headers={'Authorization':'Bearer '+config['credential'],'Content-Type':'application/json',
+        return conn
+    except Exception:
+        conn.close()
+        raise
+
+
+def download(config,target,name,limit):
+    conn=connection(config)
+    try:
+        conn.request('GET','/updates/'+target+'/'+name,headers={
+            'Orbit-PC':str(config['pc']),'Authorization':'Bearer '+config['credential']})
+        response=conn.getresponse()
+        if response.status!=200:
+            raise ValueError('Пакет недоступен.')
+        return response.read(limit+1)
+    finally:
+        conn.close()
+
+
+def post(config,report,request=None,offer=None):
+    conn=connection(config)
+    try:
+        headers={'Orbit-Version':updates.VERSION,'Orbit-State':updates.client_status,
+                 'Authorization':'Bearer '+config['credential'],'Content-Type':'application/json',
                  'Orbit-PC':str(config['pc'])}
         if config.get('ticket'):
             headers['Orbit-Invite']=config['ticket']
@@ -241,6 +276,8 @@ def post(config,report,request=None):
             if enrollment.fingerprint(key)!=request['admin']:
                 raise ValueError('Ключ SSH не совпадает с подтверждённым отпечатком.')
             request['key']=key
+        if offer is not None and response.status==204:
+            offer['version']=response.getheader('Orbit-Update','')
         return response.status
     finally:
         conn.close()
@@ -255,7 +292,8 @@ def send_once(database):
             return False
         try:
             last_result='Собираем и отправляем отчёт…'
-            status=post(cfg,collect.inventory(True))
+            offer={}
+            status=post(cfg,collect.inventory(True),offer=offer)
             if status==204:
                 last_ok=int(time.time())
                 last_result='Отчёт принят сервером'
@@ -263,6 +301,9 @@ def send_once(database):
                 cfg['last']=last_ok
                 with database() as db:
                     access.store(db,cfg)
+                target=offer.get('version')
+                if target:
+                    updates.client(target,lambda name,limit:download(cfg,target,name,limit))
                 return True
             last_result='Сервер отклонил отчёт. Проверьте привязку и срок приглашения.' if status==403 else 'Ответ сервера: '+str(status)
         except ssl.SSLError:

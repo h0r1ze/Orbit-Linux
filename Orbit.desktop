@@ -1,8 +1,0 @@
-[Desktop Entry]
-Type=Application
-Name=Орбита
-Comment=Локальная панель Орбиты
-Icon=network-workgroup
-Terminal=true
-Categories=System;
-Exec=/usr/bin/python3 -I -c "import os,sys,pathlib,urllib.parse as u; k=sys.argv[1]; p=pathlib.Path(u.unquote(u.urlsplit(k).path) if k.startswith('file:') else k); os.execl('/bin/sh','sh',str(p.resolve().with_name('start.sh')))" %k

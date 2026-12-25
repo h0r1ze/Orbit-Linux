@@ -3,7 +3,7 @@ Description=Orbit client inventory reports
 
 [Service]
 Type=simple
-ExecStart=/bin/sh %h/Orbit/start.sh --headless
+ExecStart=/bin/sh %h/.local/opt/orbit/current/start.sh --headless
 Restart=on-failure
 RestartSec=45
 UMask=0077
