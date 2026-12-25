@@ -134,13 +134,14 @@ class ImprovementsTest(unittest.TestCase):
     def test_edit_host_and_peer_ip(self):
         import collect
         with orbit.database() as db:
-            db.execute("INSERT INTO pc(host,site,link,probed,ssh_hint) VALUES('TEST1',0,'error',1234,'Имя ПК не найдено.')")
+            db.execute("INSERT INTO pc(host,site,link,probed,ssh_hint) VALUES('TEST1',0,'up',1234,'')")
             db.execute("INSERT INTO agents(pc,credential) VALUES(1,?)",(access.digest('a'*43),))
         info={k:'' for k in collect.BASE+collect.EXTRA+collect.VPN}
         with orbit.database() as db:
             ok=receiver.receive(db,1,'a'*43,'',info,peer='192.0.2.55')
             self.assertTrue(ok)
         pc=orbit.pcs()[0]
+        self.assertEqual(pc['host'],'TEST1')
         self.assertEqual(pc['peer_ip'],'192.0.2.55')
         with orbit.database() as db:
             rev=orbit.topology(orbit.directory(db),orbit.pcs(db),orbit.sectors(db))
@@ -156,6 +157,62 @@ class ImprovementsTest(unittest.TestCase):
         self.assertEqual(updated['probed'],0)
         self.assertEqual(updated['ssh_hint'],'')
         self.assertTrue(updated['paired'])
+
+    def test_auto_fill_host_and_custom_name(self):
+        import collect
+        info={k:'' for k in collect.BASE+collect.EXTRA+collect.VPN}
+        # 1. Cyrillic label with empty host -> pending-*, then auto-fill IP preserving label.
+        with orbit.database() as db:
+            orbit.save(db,dict(site=0,host='',label='Вторая ВМ'))
+            pc1=orbit.pcs(db)[0]
+            self.assertTrue(pc1['host'].startswith('pending-'))
+            self.assertEqual(pc1['label'],'Вторая ВМ')
+            db.execute("INSERT INTO agents(pc,credential) VALUES(?,?)",(pc1['id'],access.digest('b'*43)))
+        with orbit.database() as db:
+            self.assertTrue(receiver.receive(db,pc1['id'],'b'*43,'',info,peer='192.0.2.77'))
+        got1=next(x for x in orbit.pcs() if x['id']==pc1['id'])
+        self.assertEqual(got1['host'],'192.0.2.77')
+        self.assertEqual(got1['label'],'Вторая ВМ')
+        self.assertEqual(got1['link'],'')
+        self.assertEqual(got1['probed'],0)
+        self.assertEqual(got1['ssh_hint'],'')
+        # 2. host='TEST1', label='', link='error' -> auto-fill IP and preserve 'TEST1' as label.
+        with orbit.database() as db:
+            db.execute("INSERT INTO pc(host,label,site,link,probed,ssh_hint) VALUES('TEST1','',0,'error',100,'Имя ПК не найдено.')")
+            pc2_id=db.execute("SELECT id FROM pc WHERE host='TEST1'").fetchone()[0]
+            db.execute("INSERT INTO agents(pc,credential) VALUES(?,?)",(pc2_id,access.digest('c'*43)))
+        with orbit.database() as db:
+            self.assertTrue(receiver.receive(db,pc2_id,'c'*43,'',info,peer='192.0.2.55'))
+        got2=next(x for x in orbit.pcs() if x['id']==pc2_id)
+        self.assertEqual(got2['host'],'192.0.2.55')
+        self.assertEqual(got2['label'],'TEST1')
+        # 3. Loopback peer does not overwrite host.
+        with orbit.database() as db:
+            db.execute("INSERT INTO pc(host,label,site,link) VALUES('pending-loop','Локальный тест',0,'error')")
+            pc3_id=db.execute("SELECT id FROM pc WHERE host='pending-loop'").fetchone()[0]
+            db.execute("INSERT INTO agents(pc,credential) VALUES(?,?)",(pc3_id,access.digest('d'*43)))
+        with orbit.database() as db:
+            self.assertTrue(receiver.receive(db,pc3_id,'d'*43,'',info,peer='127.0.0.1'))
+        got3=next(x for x in orbit.pcs() if x['id']==pc3_id)
+        self.assertEqual(got3['host'],'pending-loop')
+        # 4. Working SSH (link='up') does not overwrite host.
+        with orbit.database() as db:
+            db.execute("INSERT INTO pc(host,label,site,link) VALUES('work-pc','Рабочий',0,'up')")
+            pc4_id=db.execute("SELECT id FROM pc WHERE host='work-pc'").fetchone()[0]
+            db.execute("INSERT INTO agents(pc,credential) VALUES(?,?)",(pc4_id,access.digest('e'*43)))
+        with orbit.database() as db:
+            self.assertTrue(receiver.receive(db,pc4_id,'e'*43,'',info,peer='192.0.2.88'))
+        got4=next(x for x in orbit.pcs() if x['id']==pc4_id)
+        self.assertEqual(got4['host'],'work-pc')
+        # 5. Duplicate IP collision does not raise and keeps existing host.
+        with orbit.database() as db:
+            db.execute("INSERT INTO pc(host,label,site,link) VALUES('dup-pc','Дубль',0,'error')")
+            pc5_id=db.execute("SELECT id FROM pc WHERE host='dup-pc'").fetchone()[0]
+            db.execute("INSERT INTO agents(pc,credential) VALUES(?,?)",(pc5_id,access.digest('f'*43)))
+        with orbit.database() as db:
+            self.assertTrue(receiver.receive(db,pc5_id,'f'*43,'',info,peer='192.0.2.77'))
+        got5=next(x for x in orbit.pcs() if x['id']==pc5_id)
+        self.assertEqual(got5['host'],'dup-pc')
 
     def test_error_journal_records_and_clears(self):
         import desk

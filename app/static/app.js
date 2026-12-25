@@ -316,7 +316,7 @@ function render(){
  const a=JSON.parse(r.info),s=sshLink(r),hf=httpsFresh(r);
  const sshPill=r.is_local?'<span class="badge local">● Локально</span>':'<button type="button" class="badge sshPill '+s+'" data-help="'+r.id+'" title="'+esc(r.ssh_hint||'Нажмите, чтобы проверить связь')+'">● '+esc(s==='up'?'SSH ✓':s==='unknown'?'SSH ?':'SSH: '+links[s])+'</button>';
  const httpsPill=r.paired?'<span class="badge httpsPill '+(hf?'up':'error')+'" title="Отчёт HTTPS · '+esc(date(r.reported))+'">HTTPS '+(hf?'✓':'✕')+'</span>':'';
- return '<tr data-id="'+r.id+'" tabindex="0"><td><div><input type="checkbox" class="pick" value="'+r.id+'" aria-label="Выбрать '+esc(r.host)+'"><div class="identity"><b>'+esc(r.label||a.hostname||r.host)+'</b>'+(r.room?'<br><span>Каб. '+esc(r.room)+'</span>':'')+(r.person?'<br><span class="who">'+esc(r.person)+'</span>':'')+'<br><span>'+esc(r.host)+(a.distro?' · '+esc(a.distro):'')+'</span></div></div></td><td>'+esc(groups[r.site])+(r.sector?'<br><span class="who">'+esc(sectorName(r))+'</span>':'')+'</td><td><div class="chRow">'+sshPill+httpsPill+'</div><span title="'+esc(r.seen?date(r.seen):'')+'">'+esc(last(r))+'</span></td><td>'+shortChannel(r)+'</td><td><span class="badge s'+state(r)+'">● '+esc(r.error||names[state(r)])+'</span><br><span title="'+esc(date(r.checked))+'">'+esc(r.checked?relTime(r.checked):'—')+'</span></td><td><button '+sshAttr(r)+' data-ssh="'+r.id+'">'+icon(3)+' SSH</button></td></tr>'
+ return '<tr data-id="'+r.id+'" tabindex="0"><td><div><input type="checkbox" class="pick" value="'+r.id+'" aria-label="Выбрать '+esc(r.host)+'"><div class="identity"><b>'+esc(r.label||a.hostname||r.host)+'</b>'+(r.room?'<br><span>Каб. '+esc(r.room)+'</span>':'')+(r.person?'<br><span class="who">'+esc(r.person)+'</span>':'')+'<br><span>'+esc(r.host.startsWith('pending-')?'Ожидает привязки (IP определится сам)':r.host)+(a.distro?' · '+esc(a.distro):'')+'</span></div></div></td><td>'+esc(groups[r.site])+(r.sector?'<br><span class="who">'+esc(sectorName(r))+'</span>':'')+'</td><td><div class="chRow">'+sshPill+httpsPill+'</div><span title="'+esc(r.seen?date(r.seen):'')+'">'+esc(last(r))+'</span></td><td>'+shortChannel(r)+'</td><td><span class="badge s'+state(r)+'">● '+esc(r.error||names[state(r)])+'</span><br><span title="'+esc(date(r.checked))+'">'+esc(r.checked?relTime(r.checked):'—')+'</span></td><td><button '+sshAttr(r)+' data-ssh="'+r.id+'">'+icon(3)+' SSH</button></td></tr>'
  }).join('')+'</tbody></table>':'<div class="empty"><h2>'+(rows.length?'Совпадений нет':(delegated?'Нет доступных ПК':'Добавьте первый компьютер'))+'</h2><p>'+(rows.length?'Измените фильтры или строку поиска.':(delegated?'Проверьте назначенные права у владельца.':'Укажите адрес или псевдоним из ~/.ssh/config и выберите площадку.'))+'</p></div>'
  refreshChoice()
 }
@@ -445,18 +445,23 @@ function editor(r){
  const editRevision=revision;
  const hints=r&&!delegated&&!r.is_local&&!r.pinned?reportedIPs(r).filter(ip=>ip!==r.host):[];
  const hintBar=hints.length?'<div class="ipHints"><span>IP из отчёта клиента:</span>'+hints.map(ip=>'<button type="button" class="ipHint" data-useip="'+esc(ip)+'">'+esc(ip)+'</button>').join('')+'</div>':'';
- show(r?'Изменить карточку':'Новый компьютер','<form id="form"><label>Организация · Площадка<select id="group">'+sites.map(s=>'<option value="'+s.id+'">'+esc(groups[s.id])+'</option>').join('')+'</select></label><label>Сектор<select id="pcSector"></select></label><label>SSH-адрес или псевдоним<input required maxlength="253" id="host" placeholder="pc-01 или 10.1.2.3"></label>'+hintBar+'<label>ФИО ответственного<input id="person" maxlength="160" autocomplete="off" placeholder="Необязательно"></label><label>Кабинет<input maxlength="40" id="room" placeholder="Например, 214А"></label><label>Описание<input maxlength="80" id="label" placeholder="Например, рабочее место № 2"></label><p>Пользователь и порт задаются в ~/.ssh/config. Добавляйте только разрешённые узлы.</p><button class="primary">Добавить</button></form>');
+ show(r?'Изменить карточку':'Новый компьютер','<form id="form"><label>Организация · Площадка<select id="group">'+sites.map(s=>'<option value="'+s.id+'">'+esc(groups[s.id])+'</option>').join('')+'</select></label><label>Сектор<select id="pcSector"></select></label><label>Название ПК<input maxlength="80" id="label" placeholder="Любое название, например: Вторая ВМ"></label><label>SSH-адрес или IP<input '+(r?'required ':'')+'maxlength="253" id="host" placeholder="Заполнится сам после привязки или укажите IP"></label>'+hintBar+'<label>ФИО ответственного<input id="person" maxlength="160" autocomplete="off" placeholder="Необязательно"></label><label>Кабинет<input maxlength="40" id="room" placeholder="Например, 214А"></label><p>Можно указать любое название (включая кириллицу). Если оставить адрес пустым или указать произвольное имя, после привязки клиента по HTTPS его реальный IP подставится автоматически.</p><button class="primary">Добавить</button></form>');
  $('group').value=defaultSite();
  if(r){
   $('group').value=r.site;$('host').value=r.host;
   $('host').readOnly=delegated||!!r.is_local||!!r.pinned;
-  $('room').value=r.room;$('person').value=r.person;$('label').value=r.label;document.querySelector('#form button').textContent='Сохранить'
+  $('room').value=r.room;$('person').value=r.person;$('label').value=r.label;document.querySelector('#form button.primary').textContent='Сохранить'
  }
  for(const btn of $('form').querySelectorAll('[data-useip]'))btn.onclick=()=>{$('host').value=btn.dataset.useip};
  bindSector('group','pcSector',r?.sector);
  if(restricted){$('group').disabled=$('pcSector').disabled=true;$('form').querySelector('p').textContent='При ограниченной видимости размещение меняет владелец.'}
  else if(r?.pinned){$('group').disabled=$('pcSector').disabled=true;$('form').querySelector('p').textContent='ПК закреплён. Для переноса снимите замок в разделе «Организации».'}
- $('form').onsubmit=e=>{e.preventDefault();run(r?'edit':'add',{revision:editRevision,room:$('room').value.trim(),sector:+$('pcSector').value,id:r?.id,host:$('host').value.trim(),label:$('label').value.trim(),person:$('person').value.trim(),site:Number($('group').value)})}
+ $('form').onsubmit=e=>{
+  e.preventDefault();
+  const host=$('host').value.trim(),label=$('label').value.trim();
+  if(!r&&!label&&!host){$('err').textContent='Укажите название ПК или SSH-адрес.';return}
+  run(r?'edit':'add',{revision:editRevision,room:$('room').value.trim(),sector:+$('pcSector').value,id:r?.id,host,label,person:$('person').value.trim(),site:Number($('group').value)})
+ }
 };
 function detail(id){
  modal.dataset.id=id;

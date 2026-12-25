@@ -196,12 +196,16 @@ def receive(db,pc,token,ticket,info,request=None,peer=''):
     if not re.fullmatch('[a-zA-Z0-9_-]{43}',token):
         return False
     try:
-        peer_ip=str(ipaddress.IPv4Address(peer)) if peer else ''
+        ip_obj=ipaddress.IPv4Address(peer) if peer else None
+        peer_ip=str(ip_obj) if ip_obj else ''
+        usable_peer=bool(ip_obj and not ip_obj.is_loopback and not ip_obj.is_unspecified
+                         and not ip_obj.is_multicast and int(ip_obj)!=4294967295)
     except ValueError:
         peer_ip=''
+        usable_peer=False
     now=int(time.time())
     db.execute('BEGIN IMMEDIATE')
-    row=db.execute('SELECT a.*,p.vpn_source,p.vpn_id,p.host FROM agents a JOIN pc p ON p.id=a.pc WHERE a.pc=? AND p.is_local=0',(pc,)).fetchone()
+    row=db.execute('SELECT a.*,p.vpn_source,p.vpn_id,p.host,p.label,p.link,p.pinned FROM agents a JOIN pc p ON p.id=a.pc WHERE a.pc=? AND p.is_local=0',(pc,)).fetchone()
     if not row:
         return False
     hashed=access.digest(token)
@@ -232,6 +236,13 @@ def receive(db,pc,token,ticket,info,request=None,peer=''):
                (now,peer_ip,peer_ip,pc))
     db.execute("""UPDATE pc SET success=?,checked=?,info=?,error='',received=?,elapsed=0,
                   delivery='https',seen=max(seen,?) WHERE id=?""",(now,now,payload,len(payload),now,pc))
+    if (usable_peer and peer_ip!=row['host'] and not row['pinned']
+            and (row['host'].startswith('pending-') or row['link']!='up')
+            and not db.execute('SELECT 1 FROM pc WHERE host=? COLLATE NOCASE AND id!=?',(peer_ip,pc)).fetchone()):
+        new_label=row['label'] or ('' if row['host'].startswith('pending-') else row['host'][:80])
+        db.execute("UPDATE pc SET host=?,label=?,link='',probed=0,ssh_hint='' WHERE id=?",(peer_ip,new_label,pc))
+        db.execute('INSERT INTO log(at,event) VALUES(?,?)',
+                   (now,row['host']+' → '+peer_ip+' · Адрес SSH определён автоматически по подключению клиента'))
     if row['vpn_source']=='pc' and not row['vpn_id']:
         vpn={k:info[k] for k in collect.VPN}
         db.execute('UPDATE pc SET vpn_info=?,vpn_at=? WHERE id=?',(json.dumps(vpn),now,pc))
@@ -268,8 +279,12 @@ class Reports(http.server.BaseHTTPRequestHandler):
             info=json.loads(raw)
             woke=[]
             with self.server.database() as db:
+                before=db.execute('SELECT host FROM pc WHERE id=?',(pc,)).fetchone()
                 accepted=receive(db,pc,token[7:],self.headers.get('Orbit-Invite',''),info,request,peer=self.client_address[0])
                 if accepted:
+                    after=db.execute('SELECT host FROM pc WHERE id=?',(pc,)).fetchone()
+                    if before and after and before['host']!=after['host']:
+                        woke.append(1)
                     job=ssh_fix.exchange(db,pc,self.headers,on_complete=lambda:woke.append(1))
                     ver=self.headers.get('Orbit-Version','')
                     phase=self.headers.get('Orbit-State','')

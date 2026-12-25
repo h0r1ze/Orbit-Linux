@@ -258,9 +258,13 @@ def save(db,d,edit=False,allow_host_change=False):
             raise ValueError('Укажите ФИО в одну строку до 160 символов.')
         person=' '.join(person.split())
     host,label,site=d.get('host'),d.get('label',''),d.get('site')
+    if type(label)!=str or len(label)>80 or not label.isprintable():
+        raise ValueError('Проверьте адрес, группу и описание')
+    label=label.strip()
+    if not edit and (host is None or (type(host)==str and not host.strip())) and label:
+        host='pending-'+secrets.token_hex(4)
     if (type(site)!=int or not 0<=site<2**31 or not db.execute('SELECT 1 FROM sites WHERE id=?',(site,)).fetchone() or type(host)!=str or
-        not re.fullmatch('[a-zA-Z0-9][a-zA-Z0-9._-]{0,252}',host) or
-        type(label)!=str or len(label)>80 or not label.isprintable()):
+        not re.fullmatch('[a-zA-Z0-9][a-zA-Z0-9._-]{0,252}',host)):
         raise ValueError('Проверьте адрес, группу и описание')
     group=' / '.join(db.execute('SELECT org,place FROM sites WHERE id=?',(site,)).fetchone())
     room=d.get('room',None if edit else '')
