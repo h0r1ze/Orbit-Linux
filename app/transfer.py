@@ -8,7 +8,7 @@ import collect
 import viewers
 
 
-def require(condition,message='Проверьте формат и версию файла Орбиты.'):
+def require(condition,message='Проверьте формат и версию файла NodeHarbor.'):
     if not condition:
         raise ValueError(message)
 

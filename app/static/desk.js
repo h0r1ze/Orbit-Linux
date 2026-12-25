@@ -94,6 +94,11 @@ async function pump(g){
    if(res.state!==p.state){
     p.state=res.state;const active=res.state==='active';
     p.status.textContent=active?'● Сеанс открыт':res.state==='closed'?'Завершён':'Подключение…';
+    if(res.hint){
+     p.status.textContent='Не подключено';
+     const hint=document.createElement('div');hint.className='sshHint';hint.role='alert';
+     hint.textContent=res.hint;p.el.querySelector('.screen').before(hint)
+    }
     p.status.classList.toggle('live',active);
     p.box.disabled=!active;
     p.box.checked=active&&g.auto&&!$('panes').classList.contains('zoom');

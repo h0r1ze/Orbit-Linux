@@ -42,7 +42,7 @@ def make_certificate(folder,host):
         return
     try:
         subprocess.run(['/usr/bin/openssl','req','-x509','-newkey','rsa:3072','-nodes',
-            '-keyout',str(key),'-out',str(cert),'-days','365','-subj','/CN=Orbit Inventory',
+            '-keyout',str(key),'-out',str(cert),'-days','365','-subj','/CN=NodeHarbor Inventory',
             '-addext','subjectAltName=IP:'+host,'-addext','basicConstraints=critical,CA:FALSE',
             '-addext','extendedKeyUsage=serverAuth'],stdin=subprocess.DEVNULL,
             capture_output=True,check=True,timeout=60)
@@ -70,7 +70,7 @@ def invite(db,folder,pc,admin=''):
 
 def parse_card(card):
     if type(card)!=dict or card.get('format')!='orbit-invite-1':
-        raise ValueError('Выберите файл приглашения Orbit.')
+        raise ValueError('Выберите файл приглашения NodeHarbor.')
     host,port=endpoint(card.get('host'),card.get('port'))
     cert=card.get('certificate')
     if (type(cert)!=str or len(cert)>8192 or cert.count('BEGIN CERTIFICATE')!=1
@@ -165,6 +165,9 @@ class Reports(http.server.BaseHTTPRequestHandler):
                         ver=''
                     if phase not in ('idle','current','failed','rollback','busy','download'):
                         phase=''
+                    if ver:
+                        if db.execute("UPDATE agents SET queue_phase='',queue_note='',queue_id='' WHERE pc=? AND queue_phase!=''",(pc,)).rowcount:
+                            db.execute("INSERT INTO log(at,event) SELECT ?,host||' · Клиент сообщил версию '||? FROM pc WHERE id=?",(int(time.time()),ver,pc))
                     db.execute('UPDATE agents SET app_version=?,update_state=? WHERE pc=?',(ver,phase,pc))
             status=204 if accepted else 403
         except (ValueError,TypeError,KeyError,RecursionError):

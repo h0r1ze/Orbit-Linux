@@ -50,7 +50,13 @@ def main():
     subprocess.run(['openssl','dgst','-sha256','-sign',args.key,'-out',sig,package],check=True)
     subprocess.run(['openssl','dgst','-sha256','-verify',ROOT/'app/release.pub','-signature',sig,package],check=True)
     shutil.copyfile(ROOT/'app/collect.py',out/'collect.py')
-    (out/'SHA256SUMS').write_text(''.join(map(checksum,(package,sig,out/'collect.py'))))
+    launcher=out/'NodeHarbor.py'
+    source=(ROOT/'tools/launcher.py').read_text()
+    launcher.write_text(source.replace("'@PUBLIC_KEY@'",repr((ROOT/'app/release.pub').read_text()))
+                        .replace('@VERSION@',(ROOT/'app/VERSION').read_text().strip()))
+    launcher_sig=out/'NodeHarbor.py.sig'
+    subprocess.run(['openssl','dgst','-sha256','-sign',args.key,'-out',launcher_sig,launcher],check=True)
+    (out/'SHA256SUMS').write_text(''.join(map(checksum,(package,sig,out/'collect.py',launcher,launcher_sig))))
 
 
 if __name__=='__main__':

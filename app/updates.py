@@ -177,11 +177,11 @@ def fetch(target,download):
 
 def schedule(target,role):
     if blocked() or not shutdown or 'ORBIT_SUPERVISED' not in os.environ:
-        raise ValueError('Завершите терминалы и исправления. Для обновлений запускайте Орбиту через start.sh.')
+        raise ValueError('Завершите терминалы и исправления. Для обновлений запускайте NodeHarbor через start.sh.')
     if os.geteuid()==0:
-        raise ValueError('Запускайте Орбиту без прав root.')
+        raise ValueError('Запускайте NodeHarbor без прав root.')
     write(CACHE/'pending.json',dict(version=target,role=role))
-    state['message']='Перезапуск Орбиты. Войдите в новой вкладке.'
+    state['message']='Перезапуск NodeHarbor. Войдите в новой вкладке.'
     restart.set()
     threading.Timer(1.5,shutdown).start()
 

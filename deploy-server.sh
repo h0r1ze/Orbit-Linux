@@ -28,6 +28,6 @@ fi
 (cd "$dest" && sha256sum --quiet -c packaging/files.sha256)
 ln -s "$version" "$base/.link-$$"
 mv -Tf "$base/.link-$$" "$base/current"
-printf '%s\n' 'Орбита установлена. При первом запуске выберите «Главный сервер» или «Клиент».' 'Повторный запуск — sh ~/.local/opt/orbit/current/start.sh'
+printf '%s\n' 'NodeHarbor установлена. При первом запуске выберите «Главный сервер» или «Клиент».' 'Повторный запуск — sh ~/.local/opt/orbit/current/start.sh'
 if [ "${1:-}" = "--install-only" ]; then exit 0; fi
 exec sh "$dest/start.sh" "$@"

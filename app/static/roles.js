@@ -1,7 +1,7 @@
 'use strict';
 let lastTouch=Date.now(),clientTimer,roleName='new';
 function gate(title,body,back){
- $('gateBox').innerHTML='<div class="word"><i>◎</i> Орбита</div><h1>'+esc(title)+'</h1>'+body+'<p id="gateErr" role="alert"></p><div class="gateFoot"><span>Linux · Локальная панель</span>'+(back?'<button id="gateBack">← Назад</button>':'')+'<button data-guide="14">Инструкция</button></div>';
+ $('gateBox').innerHTML='<div class="word"><i>◎</i> NodeHarbor</div><h1>'+esc(title)+'</h1>'+body+'<p id="gateErr" role="alert"></p><div class="gateFoot"><span>Linux · Локальная панель</span>'+(back?'<button id="gateBack">← Назад</button>':'')+'<button data-guide="14">Инструкция</button></div>';
  if(back)$('gateBack').onclick=back
 }
 function protect(id,fn){
@@ -138,9 +138,9 @@ function loginPage(recovery=false,keepName=''){
 function recoverPage(login){
  clearInterval(loginClock);
  gate('Восстановить 2FA','<p class="recoveryStep">Шаг 1 из 2 · Подтверждение владельца</p>'+
-  '<p>Введите данные владельца Орбиты. Затем подтвердите права администратора в отдельном системном окне Linux.</p>'+
-  '<form id="restoreForm"><label>Логин Орбиты<input id="restoreName" autocomplete="username" maxlength="48" required></label>'+
-  '<label>Пароль Орбиты<input type="password" id="restorePassword" autocomplete="current-password" maxlength="256" required></label>'+
+  '<p>Введите данные владельца NodeHarbor. Затем подтвердите права администратора в отдельном системном окне Linux.</p>'+
+  '<form id="restoreForm"><label>Логин NodeHarbor<input id="restoreName" autocomplete="username" maxlength="48" required></label>'+
+  '<label>Пароль NodeHarbor<input type="password" id="restorePassword" autocomplete="current-password" maxlength="256" required></label>'+
   '<div class="restoreTip">Пароль Linux вводите только в системном окне. Отменить проверку можно в этом же окне.</div>'+
   '<button class="primary" id="authorizeRecovery">Подтвердить в Linux →</button></form>'+
   '<p id="recoveryStatus" role="status">Компьютеры и настройки сохранятся. Прежняя 2FA действует до подтверждения новой.</p>',()=>loginPage(false,$('restoreName').value));
@@ -175,7 +175,7 @@ function confirmRecovery(data,account){
   try{await api('recover-cancel',{nonce:data.nonce})}catch{}
  }
  gate('Новая 2FA','<p class="recoveryStep">Шаг 2 из 2 · <span id="remaining">10:00</span></p>'+
-  '<div class="qrBox"><canvas id="qr" aria-label="Новый QR-код"></canvas><div><p>Добавьте новую запись Orbit Linux в приложение. Сканируйте QR-код или используйте ключ вручную.</p><code id="newSecret">'+esc(data.secret)+'</code></div></div>'+
+  '<div class="qrBox"><canvas id="qr" aria-label="Новый QR-код"></canvas><div><p>Добавьте новую запись NodeHarbor в приложение. Сканируйте QR-код или используйте ключ вручную.</p><code id="newSecret">'+esc(data.secret)+'</code></div></div>'+
   '<p>Сохраните весь новый резервный код отдельно от пароля. Он показывается один раз.</p>'+backupRow(data.recovery)+
   '<form id="confirmRecovery"><label class="inlineCheck"><input id="saved" type="checkbox" required>Я сохранил резервный код</label>'+
   '<label>6 цифр из новой записи приложения<input id="newOTP" autocomplete="one-time-code" inputmode="numeric" class="oneTime" maxlength="6" required pattern="[0-9]{6}"></label>'+
@@ -228,18 +228,18 @@ function pair(back){
 }
 function clientPage(){
  roleName='client';clearInterval(clientTimer);
- gate('Клиент «Орбиты»','<div id="clientState"></div><p>По команде владельца клиент устанавливает подписанные обновления Орбиты с сервера. Отправка каждые 5 минут, повтор при ошибке через минуту. Пока процесс работает, вкладку можно закрыть.</p><button hidden id="removeSSH">Удалить доступ SSH</button><button id="immediate" class="primary">Отправить сейчас</button><button id="replace">Заменить приглашение</button> <button id="clientCheck">Самодиагностика</button>');
+ gate('Клиент «NodeHarbor»','<div id="clientState"></div><p>По команде владельца клиент устанавливает подписанные обновления NodeHarbor с сервера. Отправка каждые 5 минут, повтор при ошибке через минуту. Пока процесс работает, вкладку можно закрыть.</p><button hidden id="removeSSH">Удалить доступ SSH</button><button id="immediate" class="primary">Отправить сейчас</button><button id="replace">Заменить приглашение</button> <button id="clientCheck">Самодиагностика</button>');
  const refresh=async()=>{
   const r=await api('client-status');
   if(!$('clientState'))return;
   $('removeSSH').hidden=!r.grant;
   $('replace').disabled=!!r.grant;
-  $('clientState').innerHTML='<div class="gateRow">Орбита · версия<b>'+esc(r.version)+'</b></div><div class="gateRow">Имя в реестре<b>'+esc(r.name)+'</b></div><div class="gateRow">HTTPS<b>'+esc(r.host)+':'+r.port+'</b></div><div class="gateRow">Последний успех<b>'+date(r.last)+'</b></div><p class="badge '+(r.status==='Отчёт принят сервером'?'up':'unknown')+'">'+esc(r.status)+'</p><details><summary>Отпечаток сертификата</summary><code>'+esc(r.fingerprint)+'</code></details>'+
+  $('clientState').innerHTML='<div class="gateRow">NodeHarbor · версия<b>'+esc(r.version)+'</b></div><div class="gateRow">Имя в реестре<b>'+esc(r.name)+'</b></div><div class="gateRow">HTTPS<b>'+esc(r.host)+':'+r.port+'</b></div><div class="gateRow">Последний успех<b>'+date(r.last)+'</b></div><p class="badge '+(r.status==='Отчёт принят сервером'?'up':'unknown')+'">'+esc(r.status)+'</p><details><summary>Отпечаток сертификата</summary><code>'+esc(r.fingerprint)+'</code></details>'+
    (r.grant?'<div class="box"><h3>SSH · '+esc(r.grant.user)+'</h3><p>Доступ с '+esc(r.host)+' · ключ администратора</p><code>'+esc(r.grant.admin)+'</code><p>Ключ этого компьютера</p><code>'+esc(r.grant.node)+'</code><p>Перед заменой приглашения удалите доступ SSH.</p></div>':r.sshError?'<p>Ключ SSH не добавлен. '+esc(r.sshError)+'</p>':'<p>Привязка только для отчётов</p>')
  };
  const update=()=>refresh().catch(e=>{if($('gateErr'))$('gateErr').textContent=e.message});
  update();clientTimer=setInterval(update,4000);
- protect('removeSSH',async()=>{if(confirm('Удалить добавленный Орбитой ключ? Отправка отчётов продолжится. Открытые сеансы нужно закрыть отдельно.')){await api('remove-ssh');await refresh()}});
+ protect('removeSSH',async()=>{if(confirm('Удалить добавленный NodeHarbor ключ? Отправка отчётов продолжится. Открытые сеансы нужно закрыть отдельно.')){await api('remove-ssh');await refresh()}});
  protect('immediate',async()=>{await api('send-now');await refresh()});
  $('clientCheck').onclick=()=>{modal.replaceChildren();inspectPC()};
  $('replace').onclick=()=>pair(clientPage)
@@ -253,7 +253,7 @@ async function manage(){
   '<div class="box"><h3>Приём отчётов · HTTPS</h3><p>'+(c.running?'Работает · '+esc(c.host)+':'+c.port:esc(c.notice||'Выключен. Укажите адрес интерфейса главного сервера, доступный клиентам через вашу сеть.'))+'</p>'+
   (c.running?'<button id="stopListen">Остановить приём</button>':'<div class="row"><label>IPv4 сервера<input id="listenHost" placeholder="Например, 192.0.2.10" '+(c.host?'readonly':'')+'></label><label>Порт<input type="number" id="listenPort"></label></div><p>Сертификат привязывается к этому IP. При смене порта клиентам понадобятся новые приглашения. Правила сети и ViPNet не меняются.</p><button class="primary" id="listen">Включить приём</button>')+
   (c.fingerprint?'<p>Отпечаток сертификата SHA-256</p><code>'+esc(c.fingerprint)+'</code>':'')+'</div>'+
-  '<div class="box"><h3>Привязка клиента</h3>'+(candidates.length?'<select id="device" aria-label="Карточка клиента">'+candidates.map(r=>'<option value="'+r.id+'">'+esc(r.host)+' · '+esc(groups[r.site])+' · '+(r.paired?'привязан':r.invited>Date.now()/1000?'приглашён':'свободен')+'</option>').join('')+'</select><label class="inlineCheck"><input type="checkbox" id="withSSH">Предложить управление по SSH</label><p>При необходимости Орбита создаст ключ Ed25519 без парольной фразы. Пользователь клиента подтверждает доступ при привязке.</p><p id="agentInfo"></p><button class="primary" id="invite">Создать приглашение</button> <button id="revoke">Отозвать</button><p>Одно приглашение для одного ПК. Действует 15 минут. Передайте файл по защищённому каналу и удалите после привязки.</p>':'<p>Сначала создайте запись через «Добавить ПК» в реестре. Укажите его согласованный SSH-адрес.</p>')+'</div>'+
+  '<div class="box"><h3>Привязка клиента</h3>'+(candidates.length?'<select id="device" aria-label="Карточка клиента">'+candidates.map(r=>'<option value="'+r.id+'">'+esc(r.host)+' · '+esc(groups[r.site])+' · '+(r.paired?'привязан':r.invited>Date.now()/1000?'приглашён':'свободен')+'</option>').join('')+'</select><label class="inlineCheck"><input type="checkbox" id="withSSH">Предложить управление по SSH</label><p>При необходимости NodeHarbor создаст ключ Ed25519 без парольной фразы. Пользователь клиента подтверждает доступ при привязке.</p><p id="agentInfo"></p><button class="primary" id="invite">Создать приглашение</button> <button id="revoke">Отозвать</button><p>Одно приглашение для одного ПК. Действует 15 минут. Передайте файл по защищённому каналу и удалите после привязки.</p>':'<p>Сначала создайте запись через «Добавить ПК» в реестре. Укажите его согласованный SSH-адрес.</p>')+'</div>'+
   '<div class="box"><h3>Ключ SSH администратора</h3>'+(c.pub?'<p>Отпечаток SSH администратора</p><code>'+esc(c.adminFP)+'</code><p>Открытый ключ для разрешённых учётных записей</p><code>'+esc(c.pub)+'</code><button id="exportKey">Скачать открытый ключ</button>':'<p>Ключ Ed25519 будет использоваться локальным OpenSSH для управления ПК. Закрытая часть хранится без парольной фразы у текущего пользователя Linux. Защитите его учётную запись и диск.</p><button id="makeKey">Создать и подключить ключ SSH</button>')+'<p>Управление требует разрешённого открытого ключа на целевом ПК и проверенного ключа хоста. Отзыв приглашения не отменяет права SSH.</p></div></div>');
   $('accessList').onclick=()=>viewerPanel(c);
   if(c.running)protect('stopListen',async()=>{await api('listen-stop');manage()});
@@ -375,7 +375,7 @@ function accessPicker(v){
  '<p>Галочка у площадки включает и будущие секторы. У организации выбираются её текущие площадки.</p></div>'+
  '<div id="sshPicker"><h3>2. Доступ по SSH</h3><select id="sshMode" aria-label="Разрешение SSH"><option value="none">Запретить SSH</option><option value="some">Только выбранные компьютеры</option><option value="all">Все видимые ПК, включая новые</option></select>'+
  '<div id="sshChoose"><input type="search" id="sshSearch" placeholder="Имя, адрес, ФИО, кабинет" aria-label="Найти компьютер для SSH"><div class="scopeBox" id="sshCandidates"></div></div>'+
- '<p>Для подключения нужен ключ Орбиты на клиенте. Разрешение для ПК без ключа начнёт действовать после настройки SSH.</p></div></div><div id="scopeTotal" role="status"></div>';
+ '<p>Для подключения нужен ключ NodeHarbor на клиенте. Разрешение для ПК без ключа начнёт действовать после настройки SSH.</p></div></div><div id="scopeTotal" role="status"></div>';
  const tree=$('scopeTree'),list=$('sshCandidates');
  const all=q=>[...tree.querySelectorAll(q)];
  const siteBox=id=>tree.querySelector('[data-sitepick="'+id+'"]');

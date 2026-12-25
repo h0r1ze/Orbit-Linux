@@ -84,12 +84,12 @@ def plan(report, shortcut):
     if 'Файлы программы' in failed or 'База SQLite' in failed:
         return dict(tasks=[],issues=['Сначала восстановите файлы программы или рабочую копию базы.'],system=distro)
     if 'Права доступа' in failed:
-        tasks.append(['rights','Закрыть доступ других пользователей к каталогу и базе «Орбиты»'])
+        tasks.append(['rights','Закрыть доступ других пользователей к каталогу и базе «NodeHarbor»'])
     if shortcut and not report['shortcut']:
         if doctor.LAUNCHER.exists() or doctor.LAUNCHER.is_symlink():
             issues.append('Уже есть другой ярлык. Его содержимое сохранено.')
         else:
-            tasks.append(['shortcut','Создать ярлык «Орбита Linux» в меню'])
+            tasks.append(['shortcut','Создать ярлык «NodeHarbor Linux» в меню'])
     for name in ('Пробный сбор','Терминалы','Linux и Python'):
         if name in failed:
             issues.append(name+' — требуется проверка системы вручную.')

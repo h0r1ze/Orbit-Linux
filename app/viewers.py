@@ -259,7 +259,7 @@ def handle(db,ip,d,bearer):
             nonce=secrets.token_urlsafe(32)
             clear(login)
             pending[access.digest(nonce)]=dict(login=login,ip=ip,otp=otp,until=time.monotonic()+300)
-            uri=access.pyotp.TOTP(otp).provisioning_uri(name=login,issuer_name='Orbit View')
+            uri=access.pyotp.TOTP(otp).provisioning_uri(name=login,issuer_name='NodeHarbor View')
             matrix=access.segno.make(uri,micro=False,error='m').matrix
             return 200,dict(nonce=nonce,secret=otp,matrix=[''.join(map(str,line)) for line in matrix])
         pw=d.get('password')

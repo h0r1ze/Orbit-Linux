@@ -25,3 +25,13 @@
 #updatePage .failed{background:#ffe5e4;color:#93251b}
 .upNote p{margin:4px 0}
 @media(max-width:850px){.releasePC{grid-template-columns:1fr 1fr}.upHeader{display:none}.upHero{padding:20px}.upCard{padding:13px}}
+
+#updatePage [hidden]{display:none!important}
+#firstInstall{border:1px solid #b7ddd7;border-radius:14px;background:#effaf8;margin:0 0 16px;padding:16px 21px}
+#queueTitle{color:#104c51;font-size:16px}
+#queueTip{font-size:13px}
+.queueBtns{display:flex;flex-wrap:wrap;gap:8px}
+#moveLegacy{color:white;background:#00786a}
+.upFilter{margin:0 0 16px;gap:10px}
+.upFilter input{flex:1;min-width:190px}
+.upFilter select{width:auto}

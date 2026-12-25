@@ -36,7 +36,7 @@ def launcher():
     path = str(ROOT.parent/'start.sh')
     if not path.isprintable() or any(c in path for c in '"$%`\\'):
         raise ValueError('Для ярлыка переместите программу в папку без специальных символов.')
-    return ('[Desktop Entry]\nType=Application\nName=Орбита Linux\n'
+    return ('[Desktop Entry]\nType=Application\nName=NodeHarbor Linux\n'
             'Comment=Инвентаризация и SSH\nIcon=utilities-terminal\nTerminal=true\n'
             'Categories=System;\nExec=/bin/sh "'+path+'"\n')
 

@@ -1,4 +1,5 @@
 """Ephemeral OpenSSH terminals for the authenticated loopback console."""
+import ssh_help
 import base64
 import errno
 import fcntl
@@ -27,13 +28,15 @@ class Pane:
         self.fd, slave = pty.openpty()
         self.pending = bytearray()
         self.ready = False
+        self.diagnostic = ''
+        self.hint = ''
         try:
             os.set_blocking(self.fd, False)
             resize(self.fd, 80, 24)
             args = ssh + ['-tt', '-e', 'none', '-oBatchMode=yes', '-oRemoteCommand=none',
                           '-oServerAliveInterval=20', '-oServerAliveCountMax=2', host]
             self.proc = subprocess.Popen(args, stdin=slave, stdout=slave, stderr=slave,
-                                         start_new_session=True, env=dict(os.environ, TERM='xterm-256color'))
+                                         start_new_session=True, env=dict(os.environ, LC_MESSAGES='C', TERM='xterm-256color'))
         except Exception:
             os.close(self.fd)
             raise
@@ -66,17 +69,29 @@ class Pane:
                 try:
                     data = os.read(self.fd, 32768)
                     if data:
+                        if not self.ready:
+                            self.diagnostic=ssh_help.explain(data)
                         self.ready = True
                     else:
                         self.close()
                 except BlockingIOError:
                     pass
             except OSError as exc:
+                if exc.errno==errno.EIO:
+                    try:
+                        self.proc.wait(timeout=0.15)
+                    except subprocess.TimeoutExpired:
+                        pass
                 self.close()
                 if exc.errno not in (errno.EIO, errno.EBADF):
                     raise
         state = 'closed' if self.fd is None else ('active' if self.ready and self.alive() else 'waiting')
-        return dict(state=state, data=base64.b64encode(data).decode('ascii'))
+        if state=='closed' and self.diagnostic is not None:
+            hint=self.diagnostic or ssh_help.GENERIC
+            if self.proc.returncode==255 or (hint!=ssh_help.GENERIC and self.proc.returncode not in (0,-9)):
+                self.hint=hint
+            self.diagnostic=None
+        return dict(state=state, hint=self.hint, data=base64.b64encode(data).decode('ascii'))
 
 
 def start(rows, ssh, owner=None):

@@ -26,6 +26,29 @@ const date=t=>t?new Date(t*1000).toLocaleString('ru-RU',{dateStyle:'short',timeS
 let visible=[],chosen=new Set();
 let net='',connected=true;
 const links={local:'Локально',agent:'Клиент HTTPS',up:'В сети',down:'Нет связи',error:'Ошибка SSH',unknown:'Неизвестно'};
+function connectionHelp(r){
+ const local=!!r.is_local,allowed=!blockedSSH(r)&&!local;
+ const why=local?'Это сам главный сервер. Для работы на нём откройте локальный терминал Linux.':
+  r.file_only?'Карточка импортирована из файла. Владелец может разрешить сетевой опрос в карточке ПК.':
+  !allowed?'Для этой учётной записи нет права на SSH. Обратитесь к владельцу панели.':
+  r.ssh_hint||(r.link==='up'?'Последняя проверка SSH прошла успешно.':'Проверка SSH ещё не завершена.');
+ const pairing=r.paired?(r.nodeFP?'Ключ подтверждён при привязке.':'Клиент отправляет отчёты по HTTPS. Для управления через NodeHarbor нужно согласовать SSH при привязке.'):'ПК добавлен в список без привязки. Для управления нужен настроенный вход по SSH.';
+ show('Связь с '+(r.label||r.host),'<p>'+esc(r.host)+' · '+esc(last(r))+'</p>'+
+  '<p id="sshReason" role="status">'+esc(why)+'</p>'+
+  (allowed&&!delegated?'<p>'+esc(pairing)+'</p><button id="probeNow">Проверить SSH</button> ':'')+
+  (allowed?'<button class="primary" id="connectNow">Открыть терминал</button> ':'')+
+  (!delegated?'<button id="goCard">Карточка ПК</button>':''));
+ if($('goCard'))$('goCard').onclick=()=>detail(r.id);
+ if(allowed)$('connectNow').onclick=()=>openDesk([r]);
+ if($('probeNow'))$('probeNow').onclick=async e=>{
+  const btn=e.currentTarget,output=$('sshReason');
+  btn.disabled=true;output.textContent='Проверяем вход…';
+  try{
+   const result=await api('probe-now',{id:r.id});
+   output.textContent=result.detail;await load()
+  }catch(err){output.textContent=err.message}finally{btn.disabled=false}
+ }
+}
 function link(r){
  const transport=sshLink(r);
  if(connected&&r.paired&&r.reported&&Date.now()/1000-r.reported<360&&transport!=='up')return 'agent';
@@ -52,7 +75,7 @@ async function api(op,args={}){
  if(!res.ok)throw Error('Откройте консоль заново через start.sh');
  const out=await res.json();if(out.locked&&unlocked){unlocked=false;sessionStorage.removeItem('orbitSession');location.reload()}if(out.error)throw Error(out.error);return out
 }
-const restartMessage='Запущена прежняя версия сервера Орбиты. Завершите её через Ctrl+C в терминале, запустите sh start.sh и войдите в новой вкладке.';
+const restartMessage='Запущена прежняя версия сервера NodeHarbor. Завершите её через Ctrl+C в терминале, запустите sh start.sh и войдите в новой вкладке.';
 let revision='',outdated=false;
 async function load(){try{
  const data=await api('state');
@@ -371,7 +394,12 @@ function setupTree(branches,tick){
    const el=leaves.get(r.id);if(!el)continue;
    const status=el.querySelector('[data-state]'),s=link(r);
    status.textContent='● '+links[s];status.className='nodeState '+s;
-   status.title='Последний ответ · '+last(r);
+   if(r.ssh_hint&&sshLink(r)!=='unknown'&&!blockedSSH(r)){
+    status.textContent=s==='agent'?'Отчёт ✓ · SSH ✕':r.ssh_hint.startsWith('Вход')?'Вход отклонён':r.ssh_hint.startsWith('Ключ')?'Сверьте ключ':r.ssh_hint.startsWith('Имя')?'Имя не найдено':r.ssh_hint.startsWith('Порт')?'Порт закрыт':'Нет связи SSH';
+    status.classList.add('error')
+   }
+   status.title=r.ssh_hint||'Проверить связь · последний ответ '+last(r);
+   status.onclick=()=>connectionHelp(r);
    el.hidden=active&&!matchPC(r);
    if(el.hidden)treePick.delete(r.id);else hits.add(r.id)
   }
@@ -432,13 +460,13 @@ $('organizations').onclick=()=>{if(view!=='tree')treePick.clear()};
 $('arrange').onclick=()=>{Object.assign(treeFilter,{q:'',field:'any',status:'',pin:''});treePick=new Set(chosen);directoryPanel()};
 function directoryPanel(){
  if(modal.open)modal.close();
- if(outdated)return show('Требуется перезапуск Орбиты','<p>'+restartMessage+'</p>');
+ if(outdated)return show('Требуется перезапуск NodeHarbor','<p>'+restartMessage+'</p>');
  if(view!=='tree'){change('tree');return}
  drawTree()
 }
 function drawTree(){
  $('treePage').dataset.rev=revision;
- if(outdated)return show('Требуется перезапуск Орбиты','<p>'+restartMessage+'</p>');
+ if(outdated)return show('Требуется перезапуск NodeHarbor','<p>'+restartMessage+'</p>');
  const folded=new Set(Array.from(document.querySelectorAll('#orgList details:not([open])'),x=>x.dataset.branch));
  const scroll=$('orgList')?.scrollTop||0;
  const perSite=groups.map(()=>[]);
@@ -449,7 +477,7 @@ function drawTree(){
  function leaf(r){
   const sub=[r.label?r.host:'',bySector?siteFor(r.site).place:sectorName(r)].filter(Boolean).join(' · ');
   const lockTitle=r.pinned?'Открепить ПК':'Закрепить ПК';
-  return '<div class="leaf" data-leaf="'+r.id+'" draggable="'+(!restricted&&!r.pinned)+'"><i class="grip" aria-hidden="true">⠿</i><label><input type="checkbox" data-tree="'+r.id+'"><span><b>'+esc(r.label||r.host)+'</b><small>'+esc(sub)+'</small></span></label><span>'+esc(r.person||'ФИО не указано')+'</span><span class="roomTag">'+(r.room?'Каб. '+esc(r.room):'Каб. —')+'</span><span data-state></span><button class="treeConnect" '+sshAttr(r)+' data-tree-ssh="'+r.id+'">'+icon(3)+'SSH</button><button data-person="'+r.id+'">ФИО и каб.</button><button type="button" class="pin" data-lock="'+r.id+'" title="'+lockTitle+'" aria-label="'+lockTitle+' '+esc(r.host)+'" aria-pressed="'+!!r.pinned+'">'+lockIcon(r.pinned)+'</button></div>'
+  return '<div class="leaf" data-leaf="'+r.id+'" draggable="'+(!restricted&&!r.pinned)+'"><i class="grip" aria-hidden="true">⠿</i><label><input type="checkbox" data-tree="'+r.id+'"><span><b>'+esc(r.label||r.host)+'</b><small>'+esc(sub)+'</small></span></label><span>'+esc(r.person||'ФИО не указано')+'</span><span class="roomTag">'+(r.room?'Каб. '+esc(r.room):'Каб. —')+'</span><button type="button" data-state></button><button class="treeConnect" '+sshAttr(r)+' data-tree-ssh="'+r.id+'">'+icon(3)+'SSH</button><button data-person="'+r.id+'">ФИО и каб.</button><button type="button" class="pin" data-lock="'+r.id+'" title="'+lockTitle+'" aria-label="'+lockTitle+' '+esc(r.host)+'" aria-pressed="'+!!r.pinned+'">'+lockIcon(r.pinned)+'</button></div>'
  }
  const body=orgs.map((org,index)=>{
   const places=sites.filter(s=>s.org===org),id=places[0].id,holding=org==='Без организации';
@@ -469,7 +497,7 @@ function drawTree(){
    }).join('')+'</div></details>'
  }).join('');
  $('treePage').innerHTML='<div id="hierarchy" class="'+layout+'"><div class="treeActions"><div class="switchTree"><button id="bySite" aria-pressed="'+!bySector+'">По площадкам</button><button id="bySector" aria-pressed="'+bySector+'">По секторам</button></div><button class="primary" id="newOrg">＋ Добавить организацию</button><button id="mergeOrg">Объединить организации</button><button id="fold">Свернуть всё</button></div>'+
- '<div id="treeModes"><span>Перетащите ПК на площадку, сектор или организацию</span><div class="switchTree">'+[['compact','Компактно'],['columns','Колонки'],['diagram','Схема']].map(([key,title])=>'<button data-layout="'+key+'" aria-pressed="'+(layout===key)+'">'+title+'</button>').join('')+'</div></div>'+
+ '<div id="treeModes"><span>Нажмите на статус ПК, чтобы проверить связь</span><div class="switchTree">'+[['compact','Компактно'],['columns','Колонки'],['diagram','Схема']].map(([key,title])=>'<button data-layout="'+key+'" aria-pressed="'+(layout===key)+'">'+title+'</button>').join('')+'</div></div>'+
  treeFilters()+'<p id="tfEmpty" hidden>Совпадений нет. Измените условия или сбросьте фильтр.</p><div id="orgList">'+body+'</div><div class="treeActions" id="treeBar"><b id="treeCount"></b><button id="treeSSH" class="primary">SSH</button><button id="pinMany">Закрепить</button><button id="unpinMany">Снять замки</button><button id="assignPC">Назначить сектор</button><button id="movePC">Перенести</button><button id="detachPC">Отделить</button><button class="primary" id="splitPC">Создать из выбранных</button><button id="resetTree">Снять выбор</button></div></div>';
  for(const b of $('treePage').querySelectorAll('[data-layout]'))b.onclick=()=>{layout=b.dataset.layout;localStorage.setItem('orbitLayout',layout);drawTree()};
  wireDrag();
@@ -496,6 +524,7 @@ function drawTree(){
    const list=branches.get(box.dataset.branchpick),n=list.filter(r=>treePick.has(r.id)).length;
    box.disabled=!list.length;box.checked=!!n&&n===list.length;box.indeterminate=!!n&&!box.checked
   }
+  $('treeBar').hidden=!treePick.size;
   $('treeCount').textContent='Выбрано ПК · '+treePick.size;
   const picked=rows.filter(r=>treePick.has(r.id));
   const locked=picked.filter(r=>r.pinned).length;

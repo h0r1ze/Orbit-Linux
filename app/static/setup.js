@@ -32,7 +32,7 @@ async function inspectPC(op='diagnose',existingReport=null){
   '<label>Сектор<select id="localSector"></select></label><label>ФИО ответственного<input id="pcPerson" maxlength="160" autocomplete="off"></label><label>Кабинет<input id="pcRoom" maxlength="40"></label><label>Описание<input id="pcLabel" maxlength="80"></label>'+
   '<button class="primary wide" id="register" '+(ready?'':'disabled')+'>'+(existing?'Обновить этот ПК':'Добавить в местный реестр')+'</button>'+
   '<p>Учёт и сбор работают без SSH. Для терминала нужен подтверждённый вход на 127.0.0.1.</p>'+
-  '<div class="transfer"><h3>Перенос между компьютерами</h3><p>Создайте файл на этом ПК и откройте его в «Орбите» на рабочем месте администратора.</p>'+
+  '<div class="transfer"><h3>Перенос между компьютерами</h3><p>Создайте файл на этом ПК и откройте его в «NodeHarbor» на рабочем месте администратора.</p>'+
   '<button id="exportPC">Создать файл</button><button id="importPC">Открыть файл</button><input id="cardInput" type="file" accept=".json" hidden></div>'+
   '<div class="transfer"><h3>Настройка программы</h3><label class="checkline"><input type="checkbox" id="shortcut">Ярлык в меню приложений</label><button id="fixAll" class="primary wide">Исправить всё</button><p>Сначала покажем список изменений для этого ПК.</p><button id="repair">Только права и ярлык</button></div></div>'+
   '<div class="tests"><div id="fixPanel" hidden></div><div id="testList"><div class="intro '+(ready?'up':'error')+'">'+(ready?'Локальный учёт готов':'Требуется исправление')+' · '+checks.filter(t=>t.ok).length+' из '+checks.length+' проверок</div>'+parts+
@@ -78,7 +78,7 @@ async function inspectPC(op='diagnose',existingReport=null){
       ev.preventDefault();ev.stopImmediatePropagation();$('err').textContent='Укажите адрес удалённого компьютера.'
      }
     },true)
-   }catch(e){$('err').textContent='Нужен файл компьютера orbit-pc.json, созданный в «Орбите».'}
+   }catch(e){$('err').textContent='Нужен файл компьютера orbit-pc.json, созданный в «NodeHarbor».'}
   }
  }catch(e){if($('err'))$('err').textContent=e.message;if($('again')){$('again').disabled=false;$('again').textContent='Повторить';$('repair').disabled=false}}
 }
@@ -127,7 +127,7 @@ async function previewRepair(){
 async function applyRepair(ticket){
  const prevent=e=>e.preventDefault();
  modal.addEventListener('cancel',prevent);$('close').disabled=true;
- fixView('<div class="intro local">Идёт настройка</div><progress></progress><h3 id="repairStage">Проверяем план…</h3><p>Если Linux запросит подтверждение, используйте системное окно. Дождитесь окончания установки, не закрывая «Орбиту».</p>');
+ fixView('<div class="intro local">Идёт настройка</div><progress></progress><h3 id="repairStage">Проверяем план…</h3><p>Если Linux запросит подтверждение, используйте системное окно. Дождитесь окончания установки, не закрывая «NodeHarbor».</p>');
  const watch=setInterval(async()=>{
   try{const state=await api('repair-status');if($('repairStage')&&state.busy)$('repairStage').textContent=state.step}catch{}
  },1100);

@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Multi-user Linux inventory console."""
-import legacy, updates, transfer, collect, socket, access, receiver, enrollment, viewers, recovery
+import ssh_help, legacy, updates, transfer, collect, socket, access, receiver, enrollment, viewers, recovery
 import csv, threading, sys, desk, doctor, repair
 import argparse, concurrent.futures, datetime, fcntl, http.server, json, os, pathlib, re
 import secrets, selectors, shlex, shutil, sqlite3, subprocess, time, webbrowser
@@ -52,6 +52,9 @@ def init():
                 (0,'Демо А','Север','DEMO-A-N'),(1,'Демо А','Юг','DEMO-A-S'),(2,'Демо Б','Центр','DEMO-B')])
         columns={r['name'] for r in db.execute('PRAGMA table_info(pc)')}
         db.execute('CREATE TABLE IF NOT EXISTS sectors(id INTEGER PRIMARY KEY AUTOINCREMENT, anchor INTEGER NOT NULL, name TEXT NOT NULL)')
+        if 'ssh_hint' not in columns:
+            db.execute("ALTER TABLE pc ADD COLUMN ssh_hint TEXT NOT NULL DEFAULT ''")
+        legacy.initialize(db)
         if 'room' not in columns:
             db.execute("ALTER TABLE pc ADD COLUMN room TEXT NOT NULL DEFAULT ''")
         if 'pinned' not in columns:
@@ -81,15 +84,15 @@ def init():
 wake=threading.Event()
 stopping=threading.Event()
 
-def record(db,pc,status,t):
+def record(db,pc,status,t,hint=''):
     # A late result must not overwrite newer evidence.
     old=db.execute('SELECT link,probed FROM pc WHERE id=?',(pc['id'],)).fetchone()
     if not old or old['probed']>t:
         return
-    db.execute("""UPDATE pc SET link=?,probed=?,seen=max(seen,?) WHERE id=?""",
-               (status,t,t if status=='up' else 0,pc['id']))
+    db.execute("""UPDATE pc SET link=?,probed=?,seen=max(seen,?),ssh_hint=? WHERE id=? AND host=?""",
+               (status,t,t if status=='up' else 0,hint,pc['id'],pc['host']))
     if old['link']!=status:
-        log(db,pc['host']+' · '+{'up':'В сети','down':'Нет связи','error':'Ошибка SSH'}[status])
+        log(db,pc['host']+' · '+(hint or {'up':'В сети','down':'Нет связи','error':'Ошибка SSH'}[status]))
 
 def probe(pc):
     if stopping.is_set():
@@ -104,17 +107,20 @@ def probe(pc):
         result=subprocess.run(args,stdin=subprocess.DEVNULL,stdout=subprocess.DEVNULL,
                               stderr=subprocess.PIPE,timeout=12,env=dict(os.environ,LC_ALL='C'))
         status='up' if result.returncode==0 else 'error'
+        hint=ssh_help.explain(result.stderr) if result.returncode else ''
         if result.returncode==255 and any(msg in result.stderr.lower() for msg in (
                 b'connection timed out',b'no route to host',b'network is unreachable',
-                b'connection refused',b'connection to host timed out')):
+                b'connection refused',b'connection to host timed out',b'temporary failure in name resolution',b'connection reset',b'connection closed by')):
             status='down'
     except subprocess.TimeoutExpired:
         status='down'
+        hint=ssh_help.explain(b'timed out')
     except OSError:
         status='error'
+        hint=ssh_help.explain(b'not installed')
     with database() as db:
         db.execute('BEGIN IMMEDIATE')
-        record(db,pc,status,now())
+        record(db,pc,status,now(),hint)
 
 def poll(force=False):
     with (DATA/'monitor.lock').open('a') as lock:
@@ -600,19 +606,7 @@ def test_access(pc):
     except OSError:
         return dict(ok=False,detail='Не удалось запустить клиент /usr/bin/ssh. Проверьте установку OpenSSH.')
     if result.returncode:
-        reason=result.stderr.lower()
-        for patterns,detail in [
-            ((b'host key verification failed',b'identification has changed',b'no matching host key'),
-             'Не подтверждён ключ узла. Сверьте его с администратором и проверьте known_hosts.'),
-            ((b'permission denied',b'authentication failed',b'no supported authentication'),
-             'Вход отклонён. Проверьте имя пользователя, разрешённый ключ и SSH-агент.'),
-            ((b'could not resolve',b'name resolution'),
-             'Имя не разрешается. Проверьте DNS и псевдоним в настройках SSH.'),
-            ((b'connection refused',),'Соединение отклонено. Проверьте службу SSH и согласованный порт.'),
-            ((b'no route',b'timed out',b'unreachable'),'Нет связи. Проверьте сеть и маршрут ViPNet.')]:
-            if any(part in reason for part in patterns):
-                return dict(ok=False,detail=detail)
-        return dict(ok=False,detail='Сеанс SSH не открыт. Проверьте политику доступа и настройки клиента.')
+        return dict(ok=False,detail=ssh_help.explain(result.stderr))
     try:
         info,error=execute(host)
     except (OSError,ValueError,subprocess.TimeoutExpired,RecursionError):
@@ -662,6 +656,7 @@ def start_role(role,cfg):
             except (OSError,ValueError):
                 receiver.listen_error='Приём HTTPS не запущен. Проверьте адрес интерфейса, порт и сертификат.'
         threading.Thread(target=updates.monitor,args=(stopping,),daemon=True).start()
+        threading.Thread(target=legacy.worker,args=(database,SSH,log,stopping),daemon=True).start()
         for fn in (scheduled_sync,monitor):
             threading.Thread(target=fn,daemon=True).start()
     if role=='client':
@@ -794,13 +789,16 @@ def route(d,key):
             if op=='update-status':
                 return legacy.status(db)
             if op=="migrate-legacy":
-                legacy.begin(db,database,SSH,log)
+                legacy.begin(db,log)
+                return {}
+            if op=='cancel-legacy':
+                legacy.cancel(db,log)
                 return {}
             if op in ('update-check','update-all'):
                 updates.begin(op=='update-all',d.get('version'))
                 return {}
             if updates.restart.is_set() and op not in ('state','desk-close'):
-                raise ValueError('Орбита перезапускается.')
+                raise ValueError('NodeHarbor перезапускается.')
             if op in ('export-users','export-staff','import-file'):
                 return transfer.process(db,d,cfg['login'],save)
             if op=='enable-network':
@@ -993,7 +991,7 @@ def remote_action(d,key,login,scope):
                     WHERE a.pc=? AND p.host=? AND p.is_local=0 AND a.credential IS NOT NULL
                     AND a.node IS NOT NULL AND a.sshuser IS NOT NULL""",(pc['id'],pc['host'])).fetchone()
                 if not row or pc['host'].lower().rstrip('.')=='localhost' or pc['host'].startswith('127.'):
-                    raise ValueError('Для удалённого SSH выберите привязанные рабочие ПК с настроенным ключом Орбиты.')
+                    raise ValueError('Для удалённого SSH выберите привязанные рабочие ПК с настроенным ключом NodeHarbor.')
                 args[pc['host']]=SSH+enrollment.options(DATA,row)
             log(db,'Встроенный SSH · '+', '.join(args))
             desk.shutdown(key)
@@ -1148,6 +1146,15 @@ def action(d):
         sync(rows)
         return {}
     pc=next((x for x in rows if x['id']==d.get('id')),None)
+    if pc and op=='probe-now':
+        if pc['is_local'] or pc['file_only']:
+            raise ValueError('Проверка SSH для этой записи недоступна.')
+        probe(pc)
+        with database() as db:
+            check=db.execute('SELECT link,ssh_hint FROM pc WHERE id=? AND host=?',(pc['id'],pc['host'])).fetchone()
+        if not check:
+            raise ValueError('Карточка изменилась. Откройте её заново.')
+        return dict(detail='Вход по SSH работает. Можно открыть терминал.' if check['link']=='up' else check['ssh_hint'] or ssh_help.GENERIC)
     if pc and op=='test-access':
         return test_access(pc)
     if not pc or op not in ('ssh','check','delete'):
@@ -1286,7 +1293,7 @@ if __name__=='__main__':
         if not os.environ.get('ORBIT_SUPERVISED'):
             fcntl.flock(instance_lock,fcntl.LOCK_EX|fcntl.LOCK_NB)
     except BlockingIOError:
-        raise SystemExit('Орбита уже работает. Для обновления завершите работу в прежнем терминале клавишами Ctrl+C и снова запустите sh start.sh. Закрытия вкладки недостаточно.')
+        raise SystemExit('NodeHarbor уже работает. Для обновления завершите работу в прежнем терминале клавишами Ctrl+C и снова запустите sh start.sh. Закрытия вкладки недостаточно.')
     if os.environ.get('ORBIT_TRIAL') and (role!=os.environ['ORBIT_TRIAL'] or doctor.integrity()):
         raise SystemExit('Проверка роли или файлов обновления не пройдена.')
     ui=None
@@ -1325,7 +1332,7 @@ if __name__=='__main__':
         url='http://'+server.addr+'/#'+TOKEN
         if args.no_browser or not webbrowser.open(url):
             print(url,flush=True)
-        print('Орбита запущена. Для остановки нажмите Ctrl+C.',flush=True)
+        print('NodeHarbor запущена. Для остановки нажмите Ctrl+C.',flush=True)
         try:
             server.serve_forever()
         except KeyboardInterrupt:

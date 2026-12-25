@@ -148,3 +148,9 @@ aside{overflow-y:auto}
 #treePage .compact .roomTag{flex-basis:76px}
 #treePage #orgList .leaf .nodeState{background:none;padding:0}
 #treePage #treeBar{gap:6px}
+
+#treePage #treeBar[hidden]{display:none}
+#treePage #orgList button.nodeState{border:0;justify-content:flex-start;min-height:30px;text-decoration:underline dotted;text-underline-offset:4px}
+#treePage #orgList button.nodeState:hover{background:#edf5f8}
+#sshReason{padding:16px;background:#eef5fb;line-height:1.55;border-radius:12px}
+.brand{font-size:21px;padding-left:4px;gap:8px}

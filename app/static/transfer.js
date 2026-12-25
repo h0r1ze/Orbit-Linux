@@ -4,7 +4,7 @@ function importPanel(users=false,file=null){
  const staff=users==='staff';
  const about=staff?
   '<p>Перенос ФИО и кабинетов между одинаковыми карточками. Сверяются адрес, организация, площадка и сектор. Пустые поля не удаляют сохранённые значения.</p><button id="exportStaff">Экспорт сотрудников</button><h3>Импорт сотрудников</h3>':users?
-  '<p>Загрузите файл администраторов Орбиты. Новые записи останутся без доступа до отправки приглашения. Существующие логины будут пропущены.</p>':
+  '<p>Загрузите файл администраторов NodeHarbor. Новые записи останутся без доступа до отправки приглашения. Существующие логины будут пропущены.</p>':
   '<p>Скопируйте скрипт на рабочий компьютер и запустите в его папке <code>python3 -I collect.py --card</code>. Заполните данные о размещении и перенесите полученный JSON на сервер.</p><a download="collect.py" href="/collect.py">Скачать скрипт для Linux</a>';
  show(staff?'ФИО и кабинеты':users?'Импорт администраторов':'Импорт ПК из файла','<div id="transferPanel">'+about+
   '<label>Файл JSON<input id="importData" type="file" accept=".json,application/json"></label><div id="transferPreview" aria-live="polite"></div></div>');
@@ -25,7 +25,7 @@ function importPanel(users=false,file=null){
    if(f.size>1500000)throw Error('Размер файла превышает 1,5 МБ.');
    let data;
    try{data=JSON.parse(await f.text())}catch{throw Error('Не удалось прочитать JSON. Проверьте файл.')}
-   if(data?.format!==(staff?'orbit-staff-1':users?'orbit-admins-1':'orbit-pc-2'))throw Error(staff?'Откройте экспорт сотрудников.':users?'Выберите экспорт администраторов Орбиты.':'Нужен файл из collect.py --card.');
+   if(data?.format!==(staff?'orbit-staff-1':users?'orbit-admins-1':'orbit-pc-2'))throw Error(staff?'Откройте экспорт сотрудников.':users?'Выберите экспорт администраторов NodeHarbor.':'Нужен файл из collect.py --card.');
    const plan=await api('import-file',{data});
    if(!box.isConnected||current!==version)return;
    const lines=items=>'<ul>'+items.map(x=>'<li>'+esc(x)+'</li>').join('')+'</ul>';

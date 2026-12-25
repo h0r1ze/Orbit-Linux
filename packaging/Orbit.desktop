@@ -1,7 +1,7 @@
 [Desktop Entry]
 Type=Application
-Name=Орбита
-Comment=Локальная панель Орбиты
+Name=NodeHarbor
+Comment=Локальная панель NodeHarbor
 Icon=network-workgroup
 Terminal=true
 Categories=System;

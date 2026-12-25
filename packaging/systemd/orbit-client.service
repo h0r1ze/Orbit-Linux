@@ -1,5 +1,5 @@
 [Unit]
-Description=Orbit client inventory reports
+Description=NodeHarbor client inventory reports
 
 [Service]
 Type=simple

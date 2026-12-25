@@ -177,7 +177,7 @@ def write_card():
     import argparse
     import time
     from pathlib import Path
-    parser=argparse.ArgumentParser(description='Сохранить локальную карточку ПК Орбиты без подключения к серверу.')
+    parser=argparse.ArgumentParser(description='Сохранить локальную карточку ПК NodeHarbor без подключения к серверу.')
     parser.add_argument('--card',action='store_true')
     for key in ('org','place','sector','room','person','label','host','node','output'):
         parser.add_argument('--'+key)
@@ -190,7 +190,7 @@ def write_card():
         if (required and not value) or len(value)>limit or (value and not value.isprintable()):
             parser.error('Проверьте поле «'+caption+'». Максимум символов '+str(limit))
         return value
-    print('Орбита · Сбор на этом компьютере. Сведения останутся в файле. Для пропуска необязательных полей нажмите Enter.')
+    print('NodeHarbor · Сбор на этом компьютере. Сведения останутся в файле. Для пропуска необязательных полей нажмите Enter.')
     host=ask('host','Уникальное имя или адрес ПК',253,True,socket.gethostname())
     if not re.fullmatch('[a-zA-Z0-9][a-zA-Z0-9._-]{0,252}',host) or re.match(r'^(localhost([.]|$)|127[.]|0[.])',host,re.I):
         parser.error('Нужно уникальное сетевое имя или адрес ПК вместо локального адреса.')

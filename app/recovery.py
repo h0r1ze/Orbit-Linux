@@ -21,7 +21,7 @@ import access
 
 
 def require_admin():
-    print('Подтвердите права администратора Linux через sudo. Орбита продолжит работу без root.', flush=True)
+    print('Подтвердите права администратора Linux через sudo. NodeHarbor продолжит работу без root.', flush=True)
     try:
         check = subprocess.run(['/usr/bin/sudo','-k','-u','root','--','/usr/bin/id','-u'],
                                stdout=subprocess.PIPE,timeout=120,check=True)
@@ -51,13 +51,13 @@ def enroll(login):
     token=secrets.token_hex(16)
     until=time.monotonic()+600
     block=io.StringIO()
-    uri=totp.provisioning_uri(name=login,issuer_name='Orbit Linux')
+    uri=totp.provisioning_uri(name=login,issuer_name='NodeHarbor')
     access.segno.make(uri,micro=False,error='m').terminal(out=block,compact=True)
     lines=block.getvalue().splitlines()
     cols,height=shutil.get_terminal_size()
     print('\033[?1049h\033[2J\033[H',end='',flush=True)
     try:
-        print('Добавьте новую запись Orbit Linux в приложение. Сохраните старую до подтверждения.')
+        print('Добавьте новую запись NodeHarbor в приложение. Сохраните старую до подтверждения.')
         if height>=len(lines)+10 and cols>max(map(len,lines)):
             print(block.getvalue(),end='')
         else:
@@ -85,8 +85,8 @@ def rotate(db,folder,log):
     if cfg['blocked']>time.time():
         raise SystemExit('Временная блокировка. Повторите через %d с.'%(cfg['blocked']-int(time.time())))
     require_admin()
-    login=input('Логин владельца Орбиты: ').strip()
-    password=getpass.getpass('Действующий пароль Орбиты: ')
+    login=input('Логин владельца NodeHarbor: ').strip()
+    password=getpass.getpass('Действующий пароль NodeHarbor: ')
     correct=hmac.compare_digest(access.password(password,cfg['salt']),cfg['hashed'])
     del password
     if not correct or login!=cfg['login']:
@@ -96,7 +96,7 @@ def rotate(db,folder,log):
         access.store(db,cfg)
         log(db,'Восстановление 2FA · учётные данные не подтверждены')
         db.commit()
-        raise SystemExit('Проверьте логин и пароль Орбиты. Прежняя 2FA сохранена.')
+        raise SystemExit('Проверьте логин и пароль NodeHarbor. Прежняя 2FA сохранена.')
     log(db,'Начато локальное восстановление 2FA владельца')
     db.commit()
     new,backup_hash,step=enroll(login)
@@ -122,12 +122,12 @@ def run(folder,database,log):
     if (str(folder.parents[2])!=pwd.getpwuid(os.getuid()).pw_dir or not path.is_file()
             or folder.is_symlink() or path.is_symlink() or folder.stat().st_uid!=os.getuid()
             or path.stat().st_uid!=os.getuid() or folder.stat().st_mode & 0o077):
-        raise SystemExit('Проверьте владельца, расположение и закрытые права каталога данных Орбиты.')
+        raise SystemExit('Проверьте владельца, расположение и закрытые права каталога данных NodeHarbor.')
     with (folder/'process.lock').open('a') as lock:
         try:
             fcntl.flock(lock,fcntl.LOCK_EX|fcntl.LOCK_NB)
         except BlockingIOError:
-            raise SystemExit('Остановите Орбиту на сервере через Ctrl+C. Закрытия вкладки недостаточно.')
+            raise SystemExit('Остановите NodeHarbor на сервере через Ctrl+C. Закрытия вкладки недостаточно.')
         with warnings.catch_warnings(),database() as db:
             warnings.simplefilter('error',getpass.GetPassWarning)
             rotate(db,folder,log)
@@ -143,7 +143,7 @@ def desktop_authorize():
     if (os.getuid()==0 or os.getuid()!=os.geteuid() or
             any(os.environ.get(k) for k in ('SSH_CONNECTION','SSH_CLIENT','SSH_TTY')) or
             not (os.environ.get('DISPLAY') or os.environ.get('WAYLAND_DISPLAY'))):
-        raise ValueError('Откройте Орбиту в графической сессии обычного пользователя на главном сервере.')
+        raise ValueError('Откройте NodeHarbor в графической сессии обычного пользователя на главном сервере.')
     try:
         # PID, start time (field 22), UID identify this exact process to polkit.
         with open('/proc/self/stat',encoding='ascii',errors='replace') as f:
@@ -188,7 +188,7 @@ def start(d,database,log):
                 raise ValueError('Временная блокировка. Повторите через %d с.'%(cfg['blocked']-int(time.time())))
             pw=d.pop('password','')
             if not isinstance(pw,str) or not 1<=len(pw)<=256 or not d.get('login'):
-                raise ValueError('Введите логин и пароль Орбиты.')
+                raise ValueError('Введите логин и пароль NodeHarbor.')
             valid=hmac.compare_digest(access.password(pw,cfg['salt']),cfg['hashed'])
             del pw
             if not valid or d['login']!=cfg['login']:
@@ -197,7 +197,7 @@ def start(d,database,log):
                     cfg.update(fail=0,blocked=int(time.time())+60)
                 access.store(db,cfg)
                 log(db,'Восстановление 2FA · учётные данные не подтверждены')
-                return dict(error='Вход приостановлен на минуту.' if cfg['blocked']>time.time() else 'Проверьте логин и пароль Орбиты.')
+                return dict(error='Вход приостановлен на минуту.' if cfg['blocked']>time.time() else 'Проверьте логин и пароль NodeHarbor.')
             before=identity(cfg)
             discard()
             log(db,'Восстановление 2FA · запрошено подтверждение Linux')
@@ -215,7 +215,7 @@ def start(d,database,log):
             otp=access.pyotp.random_base32()
             token=secrets.token_hex(16)
             nonce=secrets.token_urlsafe(32)
-            uri=access.pyotp.TOTP(otp).provisioning_uri(name=cfg['login'],issuer_name='Orbit Linux')
+            uri=access.pyotp.TOTP(otp).provisioning_uri(name=cfg['login'],issuer_name='NodeHarbor')
             qr=access.segno.make(uri,micro=False,error='m')
             _flow.update(nonce=access.digest(nonce),owner=before,otp=otp,backup=access.digest(token),
                          until=time.monotonic()+600,tries=5)

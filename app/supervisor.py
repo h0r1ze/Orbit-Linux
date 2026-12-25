@@ -104,7 +104,7 @@ def main():
     try:
         fcntl.flock(lock,fcntl.LOCK_EX|fcntl.LOCK_NB)
     except BlockingIOError:
-        raise SystemExit('Орбита уже работает. Сначала остановите предыдущий процесс.')
+        raise SystemExit('NodeHarbor уже работает. Сначала остановите предыдущий процесс.')
     for sig in (signal.SIGINT,signal.SIGTERM):
         signal.signal(sig,forward)
     folder=u.ROOT.parent

@@ -81,7 +81,7 @@ def begin(name):
     recovery=secrets.token_hex(16)
     pending.clear()
     pending.update(login=name,otp=otp,until=time.monotonic()+600,backup=digest(recovery))
-    uri=pyotp.TOTP(otp).provisioning_uri(name=name,issuer_name='Orbit Linux')
+    uri=pyotp.TOTP(otp).provisioning_uri(name=name,issuer_name='NodeHarbor')
     qr=segno.make(uri,micro=False,error='m')
     return dict(secret=otp,recovery=recovery,matrix=[''.join(map(str,row)) for row in qr.matrix])
 

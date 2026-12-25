@@ -1,5 +1,5 @@
 [Unit]
-Description=Orbit inventory server
+Description=NodeHarbor inventory server
 After=network-online.target
 
 [Service]
