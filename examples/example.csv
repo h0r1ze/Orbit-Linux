@@ -1,4 +1,4 @@
 group;host;label
-CODUKI-UK;coduki-01.example;Кабинет 101
-CODUKI-UFKS;coduki-02.example;Кабинет 202
-UK;uk-01.example;Кабинет 103
+DEMO-A-N;demo-a-01.example;Кабинет 101
+DEMO-A-S;demo-a-02.example;Кабинет 202
+DEMO-B;demo-b-01.example;Кабинет 103

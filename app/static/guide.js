@@ -7,7 +7,7 @@
  let chapters=[],current=0,previousY=0,request=null;
  const norm=s=>s.toLowerCase().replaceAll('ё','е');
  const plain=s=>s.replace(/[*\x60#]/g,'').replace(/\[([^\]]+)\]\([^)]+\)/g,'$1');
- const imgNames=['updates.png','scope.png','admins.png','roles.png','repair.png','setup.png','embedded.png','vipnet.png','selection.png','terminal.png'];
+ const imgNames=['demo-updates.png', 'demo-scope.png', 'demo-admins.png', 'demo-roles.png', 'demo-vipnet.png', 'demo-selection.png', 'demo-embedded.png'];
  function inline(s){
   const items=s.split(/(\*\*[^*]+\*\*|\x60[^\x60]+\x60|\[[^\]]+\]\([^)]+\))/g);
   return items.map(x=>{

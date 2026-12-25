@@ -47,8 +47,9 @@ def init():
         viewers.init(db)
         db.execute('BEGIN IMMEDIATE')
         db.execute('CREATE TABLE IF NOT EXISTS sites(id INTEGER PRIMARY KEY, org TEXT NOT NULL, place TEXT NOT NULL, code TEXT UNIQUE)')
-        db.executemany('INSERT OR IGNORE INTO sites VALUES(?,?,?,?)',[
-            (0,'ЦОДУКИ','УК','CODUKI-UK'),(1,'ЦОДУКИ','УФКС','CODUKI-UFKS'),(2,'УК','УК','UK')])
+        if not db.execute('SELECT 1 FROM sites LIMIT 1').fetchone():
+            db.executemany('INSERT INTO sites VALUES(?,?,?,?)',[
+                (0,'Демо А','Север','DEMO-A-N'),(1,'Демо А','Юг','DEMO-A-S'),(2,'Демо Б','Центр','DEMO-B')])
         columns={r['name'] for r in db.execute('PRAGMA table_info(pc)')}
         db.execute('CREATE TABLE IF NOT EXISTS sectors(id INTEGER PRIMARY KEY AUTOINCREMENT, anchor INTEGER NOT NULL, name TEXT NOT NULL)')
         if 'room' not in columns:
@@ -1190,7 +1191,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
         for name in ('updates.js','updates.css','transfer.js','roles.js','roles.css','guide.js','guide.css','channel.css','channel.js','setup.css','setup.js','xterm.js','xterm.css','addon-fit.js','desk.js','desk.css'):
             files['/'+name]=(name,'text/css' if name.endswith('.css') else 'text/javascript')
         docs={'/guide.md':'docs/guide.md'}
-        for name in ('updates','scope','admins','roles','setup','repair','vipnet','terminal','selection','embedded'):
+        for name in ('demo-updates', 'demo-scope', 'demo-admins', 'demo-roles', 'demo-vipnet', 'demo-selection', 'demo-embedded'):
             docs['/guide/'+name+'.png']='docs/images/'+name+'.png'
         assets={url:((ROOT/'static'/name).read_bytes(),mime) for url,(name,mime) in files.items()}
         for url,name in docs.items():
