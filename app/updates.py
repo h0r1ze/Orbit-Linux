@@ -231,7 +231,7 @@ def monitor(stop):
 
 
 def status(db):
-    rows=[dict(r) for r in db.execute("""SELECT p.host,p.label,a.reported,a.app_version,a.update_state
+    rows=[dict(r) for r in db.execute("""SELECT a.pc,p.host,p.label,a.reported,a.app_version,a.update_state
             FROM agents a JOIN pc p ON p.id=a.pc WHERE a.credential IS NOT NULL ORDER BY p.host""")]
     return dict(**state,clients=rows,rollout=active(),last=read(CACHE/'result.json'),blocked=blocked())
 

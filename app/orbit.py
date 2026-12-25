@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Multi-user Linux inventory console."""
-import updates, transfer, collect, socket, access, receiver, enrollment, viewers, recovery
+import legacy, updates, transfer, collect, socket, access, receiver, enrollment, viewers, recovery
 import csv, threading, sys, desk, doctor, repair
 import argparse, concurrent.futures, datetime, fcntl, http.server, json, os, pathlib, re
 import secrets, selectors, shlex, shutil, sqlite3, subprocess, time, webbrowser
@@ -792,7 +792,10 @@ def route(d,key):
                 log(db,'Выход из панели')
                 return {}
             if op=='update-status':
-                return updates.status(db)
+                return legacy.status(db)
+            if op=="migrate-legacy":
+                legacy.begin(db,database,SSH,log)
+                return {}
             if op in ('update-check','update-all'):
                 updates.begin(op=='update-all',d.get('version'))
                 return {}
