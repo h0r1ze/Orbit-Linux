@@ -160,3 +160,9 @@ body.locked:has(#guidePop[open]) #gate{display:none}
 #modal:has(#transferPanel){width:min(650px,95vw)}
 #modal:has(#transferPanel) #transferPanel button{margin:8px 0}
 #modal .modalBody>button{max-width:100%;white-space:normal}
+.ifaceList{display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin:8px 0 12px}
+.ifaceLabel{font-size:12px;color:#526781;font-weight:600;margin-right:2px}
+#serverSettings .ifaceChip{font-size:12px;padding:5px 10px;border-radius:16px;background:#f0f5fa;color:#274662;border:1px solid #cddbe7;margin:0}
+#serverSettings .ifaceChip:hover{background:#e1eef5;border-color:#008e82}
+#serverSettings .ifaceChip.active{background:#dff7ef;color:#006958;border-color:#008e82}
+.ifaceMeta{font-size:12px;color:#3d5b76}

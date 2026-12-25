@@ -102,3 +102,31 @@ class ImprovementsTest(unittest.TestCase):
             res=orbit.regroup(db,dict(mode='move',ids=[pc_id],dest=0,revision=rev,apply=True))
             self.assertEqual(res['ids'],[pc_id])
             self.assertEqual(db.execute('SELECT site FROM pc WHERE id=?',(pc_id,)).fetchone()[0],0)
+
+    def test_multi_ip_cert_and_switch(self):
+        import json
+        import socket
+        receiver.make_certificate(self.data,'127.0.0.1',['192.0.2.10','198.51.100.20'])
+        ips=receiver.cert_ips(self.data)
+        self.assertEqual(ips,['127.0.0.1','192.0.2.10','198.51.100.20'])
+        receiver.renew_certificate(self.data,'127.0.0.1',['203.0.113.5'])
+        self.assertEqual(receiver.cert_ips(self.data),['127.0.0.1','203.0.113.5'])
+        self.assertTrue(list(self.data.glob('receiver.crt.bak-*')))
+        with orbit.database() as db:
+            db.execute("INSERT INTO instance VALUES(1,'server',?)",
+                       (json.dumps(dict(login='adm',host='127.0.0.1',port=8443,enabled=False,backup='',salt='00'*16,hashed='',otp='',last=0,fail=0,blocked=0)),))
+        with socket.socket() as s:
+            s.bind(('127.0.0.2',0))
+            port=s.getsockname()[1]
+        with patch.object(access,'active',return_value=True), \
+             patch.object(receiver,'local_ipv4s',return_value=[dict(iface='eth0',ip='127.0.0.2',state='UP')]):
+            with self.assertRaises(ValueError):
+                orbit.route(dict(op='listen',host='127.0.0.2',port=port),'tok')
+            orbit.route(dict(op='listen',host='127.0.0.2',port=port,replaceCert=True),'tok')
+            try:
+                self.assertIn('127.0.0.2',receiver.cert_ips(self.data))
+                with orbit.database() as db:
+                    _,cfg=access.settings(db)
+                    self.assertEqual(cfg['host'],'127.0.0.2')
+            finally:
+                receiver.stop()

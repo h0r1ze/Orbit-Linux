@@ -36,16 +36,80 @@ def fingerprint(cert):
     return hashlib.sha256(ssl.PEM_cert_to_DER_cert(cert)).hexdigest().upper()
 
 
-def make_certificate(folder,host):
+def local_ipv4s():
+    import shutil
+    exe=shutil.which('ip',path='/usr/sbin:/sbin:/usr/bin:/bin')
+    if not exe:
+        return []
+    try:
+        out=subprocess.run([exe,'-j','-4','address','show'],
+            stdin=subprocess.DEVNULL,capture_output=True,text=True,timeout=4,
+            env={'LC_ALL':'C','PATH':'/usr/sbin:/sbin:/usr/bin:/bin'}).stdout
+        items=json.loads(out)
+    except (OSError,subprocess.SubprocessError,ValueError):
+        return []
+    seen=set()
+    result=[]
+    for item in items:
+        iface=str(item.get('ifname',''))
+        if not iface or iface=='lo':
+            continue
+        state=str(item.get('operstate',''))
+        for addr in item.get('addr_info',[]):
+            raw=addr.get('local','')
+            try:
+                ip,_=endpoint(raw,8443)
+            except ValueError:
+                continue
+            if ip in seen:
+                continue
+            seen.add(ip)
+            result.append(dict(iface=iface,ip=ip,state=state))
+    result.sort(key=lambda x:(0 if x['state'].upper()=='UP' else 1,x['iface'],x['ip']))
+    return result
+
+
+def cert_ips(folder):
+    cert=folder/'receiver.crt'
+    if not cert.is_file():
+        return []
+    try:
+        out=subprocess.run(['/usr/bin/openssl','x509','-ext','subjectAltName','-noout','-in',str(cert)],
+            stdin=subprocess.DEVNULL,capture_output=True,text=True,timeout=5,
+            env={'LC_ALL':'C','PATH':'/usr/bin:/bin'}).stdout
+    except (OSError,subprocess.SubprocessError):
+        return []
+    seen=[]
+    for raw in re.findall(r'IP Address:([0-9.]+)',out):
+        try:
+            ip=str(ipaddress.IPv4Address(raw))
+        except ValueError:
+            continue
+        if ip not in seen:
+            seen.append(ip)
+    return seen
+
+
+def make_certificate(folder,host,extra_ips=None):
+    host,_=endpoint(host,8443)
     key,cert=folder/'receiver.key',folder/'receiver.crt'
     if key.exists() or cert.exists():
         if not (key.is_file() and cert.is_file()):
             raise ValueError('Неполная пара ключей HTTPS. Восстановите сертификат и ключ из копии.')
         return
+    ips=[host]
+    for raw in (extra_ips or []):
+        try:
+            ip,_=endpoint(raw,8443)
+        except ValueError:
+            continue
+        if ip not in ips:
+            ips.append(ip)
+    san=','.join('IP:'+ip for ip in ips)
     try:
         subprocess.run(['/usr/bin/openssl','req','-x509','-newkey','rsa:3072','-nodes',
             '-keyout',str(key),'-out',str(cert),'-days','365','-subj','/CN=NodeHarbor Inventory',
-            '-addext','subjectAltName=IP:'+host,'-addext','basicConstraints=critical,CA:FALSE',
+            '-addext','subjectAltName='+san,'-addext','basicConstraints=critical,CA:FALSE',
             '-addext','extendedKeyUsage=serverAuth'],stdin=subprocess.DEVNULL,
             capture_output=True,check=True,timeout=60)
         key.chmod(0o600)
@@ -71,7 +135,7 @@ def cert_expiry(folder):
         return 0
 
 
-def renew_certificate(folder,host):
+def renew_certificate(folder,host,extra_ips=None):
     host,_=endpoint(host,8443)
     key,cert=folder/'receiver.key',folder/'receiver.crt'
     stamp=f'{int(time.time())}-{secrets.token_hex(3)}'
@@ -83,7 +147,7 @@ def renew_certificate(folder,host):
             if src.exists():
                 src.replace(dst)
                 moved.append((src,dst))
-        make_certificate(folder,host)
+        make_certificate(folder,host,extra_ips)
         if key_bak.is_file():
             key_bak.chmod(0o600)
     except Exception:

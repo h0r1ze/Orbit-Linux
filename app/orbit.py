@@ -484,20 +484,27 @@ def route(d,key):
                 return dict(viewers=viewers.accounts(db),login=cfg['login'],host=cfg.get('host',''),port=cfg.get('port',8443),
                             running=bool(receiver.listener),notice=receiver.listen_error,
                             certExpires=exp,certDaysLeft=int((exp-now())//86400) if exp else None,
+                            certIPs=receiver.cert_ips(DATA),interfaces=receiver.local_ipv4s(),
                             fingerprint=receiver.fingerprint(cert.read_text()) if cert.exists() else '',
                             adminFP=enrollment.fingerprint(access.keyinfo(DATA)) if access.keyinfo(DATA) else '',pub=access.keyinfo(DATA),backup=bool(cfg['backup']))
             if op=='renew-cert':
-                if not cfg.get('host'):
-                    raise ValueError('Сначала включите приём HTTPS и укажите IP сервера.')
+                req_host=str(d.get('host','')).strip()
+                target_host=receiver.endpoint(req_host,cfg.get('port',8443))[0] if req_host else cfg.get('host','')
+                if not target_host:
+                    raise ValueError('Сначала укажите IP сервера.')
                 was_running=bool(receiver.listener)
+                prev_host,prev_port=cfg.get('host',''),cfg.get('port',8443)
+                extra=[i['ip'] for i in receiver.local_ipv4s()]
                 if was_running:
                     receiver.stop()
                 try:
-                    receiver.renew_certificate(DATA,cfg['host'])
+                    receiver.renew_certificate(DATA,target_host,extra)
+                    cfg['host']=target_host
+                    access.store(db,cfg)
                 finally:
                     if was_running or cfg.get('enabled'):
-                        receiver.start(DATA,database,cfg['host'],cfg['port'])
-                log(db,'Перевыпущен сертификат HTTPS сервера')
+                        receiver.start(DATA,database,cfg.get('host') or prev_host,prev_port)
+                log(db,'Перевыпущен сертификат HTTPS сервера · '+target_host)
                 return {}
             if op=='keygen':
                 pub=access.generate(DATA,SSH)
@@ -531,21 +538,44 @@ def route(d,key):
                 return access.issue()
             if op=='listen':
                 host,port=receiver.endpoint(d.get('host'),d.get('port'))
-                if cfg.get('host') and host!=cfg['host']:
-                    raise ValueError('Сертификат выпущен для другого IP.')
-                if receiver.listener:
+                was_running=bool(receiver.listener)
+                if was_running and d.get('switch') is not True:
                     raise ValueError('Сначала остановите приём.')
+                prev_addr=receiver.listener.server_address if was_running else None
+                cert_exists=(DATA/'receiver.crt').is_file() and (DATA/'receiver.key').is_file()
+                san_ips=receiver.cert_ips(DATA) if cert_exists else []
+                needs_renew=cert_exists and host not in san_ips
+                if needs_renew and d.get('replaceCert') is not True:
+                    raise ValueError('Сертификат выпущен для другого IP. Подтвердите перевыпуск сертификата под новый адрес.')
+                extra=[i['ip'] for i in receiver.local_ipv4s()]
+                same_addr=bool(prev_addr and prev_addr==(host,port))
                 try:
-                    with socket.socket() as test:
-                        test.setsockopt(socket.SOL_SOCKET,socket.SO_REUSEADDR,1)
-                        test.bind((host,port))
-                    receiver.make_certificate(DATA,host)
-                    receiver.start(DATA,database,host,port)
+                    if not same_addr:
+                        with socket.socket() as test:
+                            test.setsockopt(socket.SOL_SOCKET,socket.SO_REUSEADDR,1)
+                            test.bind((host,port))
+                    if needs_renew:
+                        receiver.renew_certificate(DATA,host,extra)
+                    elif not cert_exists:
+                        receiver.make_certificate(DATA,host,extra)
+                    if was_running:
+                        receiver.stop()
+                    try:
+                        receiver.start(DATA,database,host,port)
+                    except OSError:
+                        if was_running and prev_addr:
+                            receiver.start(DATA,database,prev_addr[0],prev_addr[1])
+                        raise
                 except OSError:
                     raise ValueError('Проверьте адрес интерфейса, порт и сертификат.')
                 cfg.update(host=host,port=port,enabled=True)
                 access.store(db,cfg)
-                log(db,'Включён приём отчётов HTTPS')
+                if needs_renew:
+                    log(db,'Сменён IP сервера HTTPS и перевыпущен сертификат · '+host)
+                elif was_running:
+                    log(db,'Приём HTTPS переключён на '+host+':'+str(port))
+                else:
+                    log(db,'Включён приём отчётов HTTPS')
                 return {}
             if op=='listen-stop':
                 receiver.stop()
