@@ -154,3 +154,29 @@ aside{overflow-y:auto}
 #treePage #orgList button.nodeState:hover{background:#edf5f8}
 #sshReason{padding:16px;background:#eef5fb;line-height:1.55;border-radius:12px}
 .brand{font-size:21px;padding-left:4px;gap:8px}
+
+.fixNote{display:block;color:#314b62;line-height:1.55;margin:9px 0}
+#fixSSH{margin-top:5px}
+#headRight{display:flex;align-items:center;gap:12px;flex-wrap:wrap;justify-content:flex-end}
+#viewSwitch{margin:0}
+#viewSwitch button{border:0;background:transparent;color:#4f627d;padding:8px 13px;font-size:13px}
+#viewSwitch [aria-pressed=true]{color:#006e66;background:white;box-shadow:0 1px 5px #16395d22}
+#certWarn{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;background:#fff3dc;color:#8a4300;border:1px solid #f0cfa0;border-radius:12px;padding:12px 16px;margin:14px 0 0;font-weight:600}
+#certWarn[hidden],#bulk[hidden],#logBar[hidden],#viewSwitch[hidden]{display:none!important}
+#cards{display:flex;flex-wrap:wrap;gap:10px;margin:18px 0 14px}
+#cards button{display:flex;align-items:center;gap:10px;padding:10px 16px;border-radius:12px;min-width:170px}
+#cards button i{float:none;padding:7px;border-radius:9px}
+#cards button strong{display:inline;font-size:20px;margin:0}
+#cards button span{display:none}
+#network button.help{background:#fff0eb;color:#a23426}
+#logBar{display:flex;align-items:center;gap:10px;padding:16px 20px;flex-wrap:wrap;border-bottom:1px solid #edf0f5}
+#logSearch{flex:1;min-width:180px}
+#logCount{margin-left:auto;color:#66798f;font-size:13px}
+.chRow{display:flex;flex-wrap:wrap;gap:5px;align-items:center;margin-bottom:4px}
+button.sshPill{border:0;font-weight:600;padding:3px 9px;font-size:12px;border-radius:18px}
+button.sshPill:hover{filter:brightness(.95)}
+.httpsPill{font-size:11px;padding:3px 8px}
+#pickAll{margin-right:8px;vertical-align:middle}
+#exportCSV{font-size:13px;padding:9px 12px}
+.diagWarn{margin:10px 0}
+.diagWarn p{margin:4px 0;color:#7f3b00}

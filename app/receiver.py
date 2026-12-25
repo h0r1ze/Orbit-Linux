@@ -1,4 +1,5 @@
 """Inventory reports and IP-restricted administrator sessions."""
+import datetime
 import http.client
 import http.server
 import ipaddress
@@ -10,7 +11,7 @@ import subprocess
 import threading
 import time
 
-import access, enrollment, viewers
+import access, enrollment, viewers, ssh_fix
 import collect, updates
 
 FIELDS=set(collect.BASE+collect.EXTRA+collect.VPN)
@@ -20,6 +21,7 @@ sender_lock=threading.Lock()
 retry=threading.Event()
 last_result='Подготовка первого отчёта'
 last_ok=0
+on_ssh_event=None
 
 
 def endpoint(host,port):
@@ -51,6 +53,44 @@ def make_certificate(folder,host):
         key.unlink(missing_ok=True)
         cert.unlink(missing_ok=True)
         raise ValueError('Нужен OpenSSL с поддержкой req -addext. Проверьте права на каталог.')
+
+
+def cert_expiry(folder):
+    cert=folder/'receiver.crt'
+    if not cert.is_file():
+        return 0
+    try:
+        out=subprocess.run(['/usr/bin/openssl','x509','-enddate','-noout','-in',str(cert)],
+            stdin=subprocess.DEVNULL,capture_output=True,text=True,timeout=5,
+            env={'LC_ALL':'C','PATH':'/usr/bin:/bin'}).stdout.strip()
+        if not out.startswith('notAfter='):
+            return 0
+        dt=datetime.datetime.strptime(out[9:].strip(),'%b %d %H:%M:%S %Y %Z').replace(tzinfo=datetime.timezone.utc)
+        return int(dt.timestamp())
+    except (OSError,subprocess.SubprocessError,ValueError):
+        return 0
+
+
+def renew_certificate(folder,host):
+    host,_=endpoint(host,8443)
+    key,cert=folder/'receiver.key',folder/'receiver.crt'
+    stamp=f'{int(time.time())}-{secrets.token_hex(3)}'
+    key_bak=folder/('receiver.key.bak-'+stamp)
+    cert_bak=folder/('receiver.crt.bak-'+stamp)
+    moved=[]
+    try:
+        for src,dst in ((key,key_bak),(cert,cert_bak)):
+            if src.exists():
+                src.replace(dst)
+                moved.append((src,dst))
+        make_certificate(folder,host)
+        if key_bak.is_file():
+            key_bak.chmod(0o600)
+    except Exception:
+        for src,dst in moved:
+            if dst.exists():
+                dst.replace(src)
+        raise ValueError('Не удалось перевыпустить сертификат HTTPS. Прежний сертификат сохранён.')
 
 
 def invite(db,folder,pc,admin=''):
@@ -139,6 +179,7 @@ class Reports(http.server.BaseHTTPRequestHandler):
     def do_POST(self):
         if self.path=='/view/api':
             return viewers.dispatch(self)
+        job=''
         try:
             n=int(self.headers.get('Content-Length','0'))
             if not 0<n<=65536 or self.headers.get('Transfer-Encoding'):
@@ -156,9 +197,11 @@ class Reports(http.server.BaseHTTPRequestHandler):
             if 'Orbit-SSH' in self.headers:
                 request=dict(fp=self.headers['Orbit-SSH'],user=self.headers.get('Orbit-User',''),node=self.headers.get('Orbit-Node',''))
             info=json.loads(raw)
+            woke=[]
             with self.server.database() as db:
                 accepted=receive(db,pc,token[7:],self.headers.get('Orbit-Invite',''),info,request)
                 if accepted:
+                    job=ssh_fix.exchange(db,pc,self.headers,on_complete=lambda:woke.append(1))
                     ver=self.headers.get('Orbit-Version','')
                     phase=self.headers.get('Orbit-State','')
                     if not re.fullmatch(r'[0-9]{1,6}\.[0-9]{1,6}\.[0-9]{1,6}',ver):
@@ -169,12 +212,16 @@ class Reports(http.server.BaseHTTPRequestHandler):
                         if db.execute("UPDATE agents SET queue_phase='',queue_note='',queue_id='' WHERE pc=? AND queue_phase!=''",(pc,)).rowcount:
                             db.execute("INSERT INTO log(at,event) SELECT ?,host||' · Клиент сообщил версию '||? FROM pc WHERE id=?",(int(time.time()),ver,pc))
                     db.execute('UPDATE agents SET app_version=?,update_state=? WHERE pc=?',(ver,phase,pc))
+            if woke and on_ssh_event:
+                on_ssh_event()
             status=204 if accepted else 403
         except (ValueError,TypeError,KeyError,RecursionError):
             status=400
         except Exception:
             status=503
         self.send_response(status)
+        if status==204 and job:
+            self.send_header('NodeHarbor-Restrict-Modes',job)
         if status==204 and updates.active():
             self.send_header('Orbit-Update',updates.active())
         if status==204 and request:
@@ -268,6 +315,12 @@ def post(config,report,request=None,offer=None):
         headers={'Orbit-Version':updates.VERSION,'Orbit-State':updates.client_status,
                  'Authorization':'Bearer '+config['credential'],'Content-Type':'application/json',
                  'Orbit-PC':str(config['pc'])}
+        if offer is not None:
+            headers['NodeHarbor-Check']=ssh_fix.client(config)
+            headers['NodeHarbor-Diag']=ssh_fix.diagnostics()
+            if config.get('ssh_ack'):
+                headers['NodeHarbor-Ack']=config['ssh_ack']
+                headers['NodeHarbor-Result']=config['ssh_outcome']
         if config.get('ticket'):
             headers['Orbit-Invite']=config['ticket']
         if request:
@@ -280,6 +333,7 @@ def post(config,report,request=None,offer=None):
                 raise ValueError('Ключ SSH не совпадает с подтверждённым отпечатком.')
             request['key']=key
         if offer is not None and response.status==204:
+            offer['job']=response.getheader('NodeHarbor-Restrict-Modes','')
             offer['version']=response.getheader('Orbit-Update','')
         return response.status
     finally:
@@ -302,8 +356,14 @@ def send_once(database):
                 last_result='Отчёт принят сервером'
                 cfg.pop('ticket',None)
                 cfg['last']=last_ok
+                if not offer.get('job'):
+                    cfg.pop('ssh_ack',None)
+                    cfg.pop('ssh_outcome',None)
+                acknowledge=ssh_fix.process(cfg,offer.get('job',''))
                 with database() as db:
                     access.store(db,cfg)
+                if acknowledge:
+                    retry.set()
                 target=offer.get('version')
                 if target:
                     updates.client(target,lambda name,limit:download(cfg,target,name,limit))

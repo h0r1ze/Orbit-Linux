@@ -34,7 +34,8 @@ function drawUpdates(s){
  $('updateBadge').textContent=s.busy?'В работе…':s.issue?'Ошибка проверки':fresh?'Есть обновление':s.latest?'Сервер обновлён':'Нет данных';
  $('updateBadge').className=fresh?'planned':s.issue?'failed':'done';
  $('updateSummary').textContent=s.issue||(s.blocked?'Завершите встроенные SSH-сеансы и исправления перед обновлением.':s.busy?s.message:s.rollout?'Сервер раздаёт v'+s.rollout+' при получении отчётов.':'Проверка GitHub каждые 6 часов. Установка только по вашей команде.');
- $('updateHistory').textContent=s.last.failed?'Версия '+s.last.failed+' не запустилась. Сохранена предыдущая версия.':s.last.version?'Установлена v'+s.last.version+' · Копия данных в '+s.last.backup:'';
+ const backupLine=s.backups&&s.backups.count?'Резервных копий: '+s.backups.count+' ('+(s.backups.bytes/1048576).toFixed(1)+' МиБ · хранятся последние 5)':'';
+ $('updateHistory').textContent=[s.last.failed?'Версия '+s.last.failed+' не запустилась. Сохранена предыдущая версия.':s.last.version?'Установлена v'+s.last.version+' · Копия данных в '+s.last.backup:'',backupLine].filter(Boolean).join(' · ');
  $('updateNumbers').textContent=ready+' из '+clients.length+' обновлено';
  $('clientProgress').max=clients.length||1;$('clientProgress').value=ready;
  const filtered=clients.filter(c=>($('showUpdates').value==='all'||($('showUpdates').value==='todo'&&c.phase[0]!=='done')||c.phase[0]===$('showUpdates').value)&&[c.label,c.host].join(' ').toLowerCase().includes($('findUpdate').value.trim().toLowerCase()));

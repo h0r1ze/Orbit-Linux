@@ -28,18 +28,15 @@ async function inspectPC(op='diagnose',existingReport=null){
   const parts=[...new Set(checks.map(c=>c.area))].map(area=>'<h3>'+area+'</h3>'+checks.filter(t=>t.area===area).map(t=>
    '<div class="test"><span class="'+(t.ok?'up':'error')+'">'+(t.ok?'✓':'!')+'</span><div><b>'+esc(t.name)+'</b><p>'+esc(t.detail)+'</p></div></div>').join('')).join('');
   show('Этот компьютер','<div id="setup"><div class="profile"><div class="machine"><small>LINUX · '+(existing?'В РЕЕСТРЕ':'НОВОЕ УСТРОЙСТВО')+'</small><b>'+esc(hostname)+'</b><p>'+esc(info.distro||'Сведения недоступны')+' · '+esc(info.arch||'')+'</p><p>'+esc(info.ram||'—')+' ГиБ ОЗУ · '+esc(info.cores||'—')+' CPU · '+esc(info.disk||'—')+' ГиБ на /</p></div>'+
-  '<label>Организация · Площадка<select id="pcSite">'+groups.map((g,i)=>'<option value="'+i+'">'+esc(g)+'</option>').join('')+'</select></label>'+
+  '<label>Организация · Площадка<select id="pcSite">'+sites.map(s=>'<option value="'+s.id+'">'+esc(groups[s.id])+'</option>').join('')+'</select></label>'+
   '<label>Сектор<select id="localSector"></select></label><label>ФИО ответственного<input id="pcPerson" maxlength="160" autocomplete="off"></label><label>Кабинет<input id="pcRoom" maxlength="40"></label><label>Описание<input id="pcLabel" maxlength="80"></label>'+
   '<button class="primary wide" id="register" '+(ready?'':'disabled')+'>'+(existing?'Обновить этот ПК':'Добавить в местный реестр')+'</button>'+
   '<p>Учёт и сбор работают без SSH. Для терминала нужен подтверждённый вход на 127.0.0.1.</p>'+
-  '<div class="transfer"><h3>Перенос между компьютерами</h3><p>Создайте файл на этом ПК и откройте его в «NodeHarbor» на рабочем месте администратора.</p>'+
-  '<button id="exportPC">Создать файл</button><button id="importPC">Открыть файл</button><input id="cardInput" type="file" accept=".json" hidden></div>'+
   '<div class="transfer"><h3>Настройка программы</h3><label class="checkline"><input type="checkbox" id="shortcut">Ярлык в меню приложений</label><button id="fixAll" class="primary wide">Исправить всё</button><p>Сначала покажем список изменений для этого ПК.</p><button id="repair">Только права и ярлык</button></div></div>'+
   '<div class="tests"><div id="fixPanel" hidden></div><div id="testList"><div class="intro '+(ready?'up':'error')+'">'+(ready?'Локальный учёт готов':'Требуется исправление')+' · '+checks.filter(t=>t.ok).length+' из '+checks.length+' проверок</div>'+parts+
   '<div class="foot"><button id="again">Самодиагностика</button><button id="report">Скачать отчёт</button></div><p>Проверено '+date(report.at)+'. Связь через ViPNet проверяйте с рабочего места администратора.</p></div></div></div>');
   if(roleName==='client'){
-   for(const el of document.querySelectorAll('#setup .profile>label,#register,#register+p,#setup .profile>.transfer:first-of-type'))el.hidden=true;
-   $('importPC').closest('.transfer').hidden=true;
+   for(const el of document.querySelectorAll('#setup .profile>label,#register,#register+p'))el.hidden=true;
    $('setup').querySelector('.machine small').textContent='LINUX · КЛИЕНТ'
   }
   $('pcRoom').value=room;$('pcPerson').value=person;$('pcSite').value=site;bindSector('pcSite','localSector',unit);$('pcLabel').value=label??hostname.slice(0,80);
@@ -47,7 +44,7 @@ async function inspectPC(op='diagnose',existingReport=null){
   $('again').onclick=()=>inspectPC();
   $('repair').onclick=()=>inspectPC('configure');
   $('fixAll').onclick=previewRepair;
-  $('report').onclick=()=>saveFile('orbit-diagnostics.json',report);
+  $('report').onclick=()=>saveFile('nodeharbor-diagnostics.json',report);
   $('register').onclick=async()=>{
    $('register').disabled=true;
    try{
@@ -55,31 +52,6 @@ async function inspectPC(op='diagnose',existingReport=null){
     modal.close();await load();change(-1);notify('Этот компьютер учтён. Сведения обновлены.')
    }catch(e){$('err').textContent=e.message;$('register').disabled=false}
   };
-  $('exportPC').onclick=()=>{
-   const card={format:'orbit-pc-1',group:groups[+$('pcSite').value],host:hostname,site:+$('pcSite').value,label:$('pcLabel').value.trim()};
-   saveFile('orbit-pc.json',card)
-  };
-  $('importPC').onclick=()=>$('cardInput').click();
-  $('cardInput').onchange=async e=>{
-   const f=e.target.files[0];if(!f)return;
-   try{
-    if(f.size>4096)return importPanel(false,f);
-    const card=JSON.parse(await f.text());
-    if(card?.format==='orbit-pc-2')return importPanel(false,f);
-    if(!card||card.format!=='orbit-pc-1'||typeof card.host!=='string'||card.host.length>253||
-       typeof card.label!=='string'||card.label.length>80||!Number.isInteger(card.site))throw Error();
-    if(card.group)card.site=groups.indexOf(card.group);
-    if(!groups[card.site]){ $('err').textContent='Создайте соответствующую организацию и площадку в реестре.';return }
-    editor();$('group').value=card.site;$('group').onchange();$('host').value=card.host;$('label').value=card.label;
-    $('form').querySelector('p').textContent='Сверьте адрес с разрешённым именем или SSH-псевдонимом на этом ПК. После добавления начнётся опрос через SSH. Локальные адреса не подходят для переноса.';
-    $('form').querySelector('button').textContent='Подтвердить и добавить';
-    $('form').addEventListener('submit',ev=>{
-     if(/^(localhost([.]|$)|127[.]|0[.])/i.test($('host').value.trim())){
-      ev.preventDefault();ev.stopImmediatePropagation();$('err').textContent='Укажите адрес удалённого компьютера.'
-     }
-    },true)
-   }catch(e){$('err').textContent='Нужен файл компьютера orbit-pc.json, созданный в «NodeHarbor».'}
-  }
  }catch(e){if($('err'))$('err').textContent=e.message;if($('again')){$('again').disabled=false;$('again').textContent='Повторить';$('repair').disabled=false}}
 }
 $('thisPC').onclick=()=>{if(!modal.open)modal.replaceChildren();inspectPC()};

@@ -251,8 +251,9 @@ async function manage(){
   const candidates=rows.filter(r=>!r.is_local);
   show('Сервер и доступ','<div id="serverSettings"><div class="box"><h3>Администратор · '+esc(c.login)+'</h3><p>2FA · пароль + код приложения · '+(c.backup?'резервный код доступен':'резервный код использован')+'</p><button id="rotate">Заменить 2FA</button> <button id="passChange">Сменить пароль</button><button id="accessList">Администраторы и IP</button><div id="rotateArea"></div></div>'+
   '<div class="box"><h3>Приём отчётов · HTTPS</h3><p>'+(c.running?'Работает · '+esc(c.host)+':'+c.port:esc(c.notice||'Выключен. Укажите адрес интерфейса главного сервера, доступный клиентам через вашу сеть.'))+'</p>'+
+  (c.certExpires?'<p class="'+(c.certDaysLeft!==null&&c.certDaysLeft<=30?'warn':'')+'">Сертификат действует до '+esc(date(c.certExpires))+(c.certDaysLeft!==null?' · осталось '+c.certDaysLeft+' дн.':'')+(c.certDaysLeft!==null&&c.certDaysLeft<=30?' · скоро потребуется перевыпуск':'')+'</p>':'')+
   (c.running?'<button id="stopListen">Остановить приём</button>':'<div class="row"><label>IPv4 сервера<input id="listenHost" placeholder="Например, 192.0.2.10" '+(c.host?'readonly':'')+'></label><label>Порт<input type="number" id="listenPort"></label></div><p>Сертификат привязывается к этому IP. При смене порта клиентам понадобятся новые приглашения. Правила сети и ViPNet не меняются.</p><button class="primary" id="listen">Включить приём</button>')+
-  (c.fingerprint?'<p>Отпечаток сертификата SHA-256</p><code>'+esc(c.fingerprint)+'</code>':'')+'</div>'+
+  (c.fingerprint?' <button id="renewCert">Обновить сертификат</button><p>Отпечаток сертификата SHA-256</p><code>'+esc(c.fingerprint)+'</code>':'')+'</div>'+
   '<div class="box"><h3>Привязка клиента</h3>'+(candidates.length?'<select id="device" aria-label="Карточка клиента">'+candidates.map(r=>'<option value="'+r.id+'">'+esc(r.host)+' · '+esc(groups[r.site])+' · '+(r.paired?'привязан':r.invited>Date.now()/1000?'приглашён':'свободен')+'</option>').join('')+'</select><label class="inlineCheck"><input type="checkbox" id="withSSH">Предложить управление по SSH</label><p>При необходимости NodeHarbor создаст ключ Ed25519 без парольной фразы. Пользователь клиента подтверждает доступ при привязке.</p><p id="agentInfo"></p><button class="primary" id="invite">Создать приглашение</button> <button id="revoke">Отозвать</button><p>Одно приглашение для одного ПК. Действует 15 минут. Передайте файл по защищённому каналу и удалите после привязки.</p>':'<p>Сначала создайте запись через «Добавить ПК» в реестре. Укажите его согласованный SSH-адрес.</p>')+'</div>'+
   '<div class="box"><h3>Ключ SSH администратора</h3>'+(c.pub?'<p>Отпечаток SSH администратора</p><code>'+esc(c.adminFP)+'</code><p>Открытый ключ для разрешённых учётных записей</p><code>'+esc(c.pub)+'</code><button id="exportKey">Скачать открытый ключ</button>':'<p>Ключ Ed25519 будет использоваться локальным OpenSSH для управления ПК. Закрытая часть хранится без парольной фразы у текущего пользователя Linux. Защитите его учётную запись и диск.</p><button id="makeKey">Создать и подключить ключ SSH</button>')+'<p>Управление требует разрешённого открытого ключа на целевом ПК и проверенного ключа хоста. Отзыв приглашения не отменяет права SSH.</p></div></div>');
   $('accessList').onclick=()=>viewerPanel(c);
@@ -261,9 +262,10 @@ async function manage(){
    $('listenHost').value=c.host;$('listenPort').value=c.port;
    protect('listen',async()=>{await api('listen',{host:$('listenHost').value.trim(),port:Number($('listenPort').value)});manage()})
   }
+  if($('renewCert'))protect('renewCert',async()=>{if(confirm('Перевыпустить сертификат HTTPS? Прежние файлы сохранятся с расширением .bak. Привязанным клиентам понадобятся новые приглашения из-за закреплённого сертификата.')){await api('renew-cert');await load();manage()}});
   if($('makeKey'))protect('makeKey',async()=>{await api('keygen');manage()});
   if($('exportKey'))$('exportKey').onclick=()=>{
-   const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([c.pub+'\n'],{type:'text/plain'}));a.download='orbit-admin.pub';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),5000)
+   const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([c.pub+'\n'],{type:'text/plain'}));a.download='nodeharbor-admin.pub';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),5000)
   };
   if(candidates.length){
    const device=()=>candidates.find(r=>r.id===Number($('device').value));
@@ -272,7 +274,7 @@ async function manage(){
     $('agentInfo').textContent=r.paired?'Последний отчёт HTTPS · '+date(r.reported)+(r.sshuser?' · SSH запрошен для '+r.sshuser+'. Проверьте SSH и сбор в карточке.':''):c.running?'Новое приглашение заменяет предыдущее.':'Сначала включите приём.'
    };
    $('device').onchange();
-   protect('invite',async()=>{const r=device();const card=await api('invite',{id:r.id,ssh:$('withSSH').checked});saveFile('orbit-'+r.host+'.json',card);$('agentInfo').textContent='Приглашение создано до '+date(card.expires)+(card.ssh?' · Отпечаток SSH администратора '+card.ssh:'');$('revoke').disabled=false});
+   protect('invite',async()=>{const r=device();const card=await api('invite',{id:r.id,ssh:$('withSSH').checked});saveFile('nodeharbor-'+r.host+'.json',card);$('agentInfo').textContent='Приглашение создано до '+date(card.expires)+(card.ssh?' · Отпечаток SSH администратора '+card.ssh:'');$('revoke').disabled=false});
    protect('revoke',async()=>{const r=device();if(confirm('Отозвать привязку HTTPS для '+r.host+'? Для отзыва SSH нажмите «Удалить доступ SSH» на клиенте.')){await api('revoke',{id:r.id});manage()}})
   }
   $('passChange').onclick=()=>{

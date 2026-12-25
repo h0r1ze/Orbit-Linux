@@ -32,6 +32,22 @@ def switch(folder):
     os.replace(tmp,u.BASE/'current')
 
 
+def prune_backups(keep=5,protect=None):
+    parent=u.BASE/'backups'
+    if not parent.is_dir():
+        return
+    protected=set()
+    if protect:
+        protected.add(Path(protect).resolve())
+    trial=u.read(u.CACHE/'trial.json').get('backup')
+    if trial:
+        protected.add(Path(trial).resolve())
+    dirs=sorted((p for p in parent.iterdir() if p.is_dir() and not p.is_symlink()),key=lambda p:p.name)
+    for old in dirs[:-keep] if keep>0 else dirs:
+        if old.resolve() not in protected:
+            shutil.rmtree(old,ignore_errors=True)
+
+
 def snapshot():
     parent=u.BASE/'backups'
     parent.mkdir(parents=True,exist_ok=True)
@@ -42,6 +58,7 @@ def snapshot():
         db.backup(clone)
         if clone.execute('PRAGMA quick_check').fetchone()[0]!='ok':
             raise RuntimeError('Database check failed')
+    prune_backups(keep=5,protect=backup)
     return backup
 
 

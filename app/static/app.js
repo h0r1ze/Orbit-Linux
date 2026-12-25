@@ -26,6 +26,47 @@ const date=t=>t?new Date(t*1000).toLocaleString('ru-RU',{dateStyle:'short',timeS
 let visible=[],chosen=new Set();
 let net='',connected=true;
 const links={local:'Локально',agent:'Клиент HTTPS',up:'В сети',down:'Нет связи',error:'Ошибка SSH',unknown:'Неизвестно'};
+const DIAG_TEXT={
+ home_modes:'Домашняя папка ~ доступна на запись группе или другим пользователям — OpenSSH (StrictModes) может отклонять вход. Проверьте права ~ вручную (chmod go-w ~).',
+ sshd_off:'На ПК не активна служба OpenSSH (sshd). Включите sshd на ПК или через «Этот компьютер → Исправить всё».',
+ sshd_missing:'На ПК не установлен сервер OpenSSH (/usr/sbin/sshd). Установите его на ПК или через «Этот компьютер → Исправить всё».'
+};
+const logFilter={q:'',kind:''};
+function needsHelp(r){
+ return !r.is_local&&!r.file_only&&(sshLink(r)==='error'||sshLink(r)==='down'||!!r.error||(r.paired&&!httpsFresh(r))||(!!r.ssh_pending&&r.ssh_until<Date.now()/1000)||!!r.ssh_diag)
+}
+function logCategory(text){
+ const s=text.toLowerCase();
+ if(/исправлен|прав|ограничен|ssh_fix|запрошена проверка|срок заявки/.test(s))return 'fix';
+ if(/обновл|релиз|версию|очеред/.test(s))return 'update';
+ if(/вход|выход|доступ|приглашен|парол|2fa|администратор|отозван|сертификат/.test(s))return 'auth';
+ if(/ssh|связ|терминал|ключ|порт|имя пк/.test(s))return 'ssh';
+ return 'sync'
+}
+function sshOutcome(r,output,result){
+ if(!output.isConnected)return;
+ output.replaceChildren(document.createTextNode(result.detail));
+ output.dataset.id=r.id;
+ output.classList.toggle('up',!!result.ok);
+ output.classList.toggle('error',!result.ok&&!result.pending);
+ if(result.pending){output.dataset.pending='1';return}
+ delete output.dataset.pending;
+ if(result.note){
+  const note=document.createElement('span');note.className='fixNote';note.textContent=result.note;
+  output.append(note)
+ }
+ if(!result.fix||delegated)return;
+ const btn=document.createElement('button');btn.className='primary';btn.id='fixSSH';btn.textContent='Исправить';
+ output.append(btn);
+ btn.onclick=async()=>{
+  if(!confirm((result.fix==='panel'?'Главный сервер':r.host)+' · '+result.note))return;
+  btn.disabled=true;
+  try{
+   const next=await api('fix-ssh',{id:r.id,host:r.host,kind:result.fix});
+   sshOutcome(r,output,next);await load()
+  }catch(e){sshOutcome(r,output,{detail:e.message})}
+ }
+}
 function connectionHelp(r){
  const local=!!r.is_local,allowed=!blockedSSH(r)&&!local;
  const why=local?'Это сам главный сервер. Для работы на нём откройте локальный терминал Linux.':
@@ -33,20 +74,32 @@ function connectionHelp(r){
   !allowed?'Для этой учётной записи нет права на SSH. Обратитесь к владельцу панели.':
   r.ssh_hint||(r.link==='up'?'Последняя проверка SSH прошла успешно.':'Проверка SSH ещё не завершена.');
  const pairing=r.paired?(r.nodeFP?'Ключ подтверждён при привязке.':'Клиент отправляет отчёты по HTTPS. Для управления через NodeHarbor нужно согласовать SSH при привязке.'):'ПК добавлен в список без привязки. Для управления нужен настроенный вход по SSH.';
- show('Связь с '+(r.label||r.host),'<p>'+esc(r.host)+' · '+esc(last(r))+'</p>'+
+ const st=sshLink(r),hf=httpsFresh(r);
+ const ch='<div class="chRow">'+
+  (r.paired?'<span class="badge '+(hf?'up':'error')+'">HTTPS · '+(hf?'✓ ':'✕ ')+esc(relTime(r.reported))+'</span>':'<span class="badge unknown">HTTPS · нет привязки</span>')+
+  '<span class="badge '+st+'">SSH · '+esc(links[st])+'</span></div>';
+ const diag=(r.ssh_diag||'').split(',').map(k=>DIAG_TEXT[k]).filter(Boolean);
+ show('Связь с '+(r.label||r.host),'<p>'+esc(r.host)+' · '+esc(last(r))+'</p>'+ch+
   '<p id="sshReason" role="status">'+esc(why)+'</p>'+
+  (diag.length?'<div class="warn diagWarn">'+diag.map(d=>'<p>'+esc(d)+'</p>').join('')+'</div>':'')+
   (allowed&&!delegated?'<p>'+esc(pairing)+'</p><button id="probeNow">Проверить SSH</button> ':'')+
   (allowed?'<button class="primary" id="connectNow">Открыть терминал</button> ':'')+
   (!delegated?'<button id="goCard">Карточка ПК</button>':''));
+ if(allowed&&!delegated&&r.ssh_pending){
+  sshOutcome(r,$('sshReason'),r.ssh_until>Date.now()/1000?{pending:true,detail:'Ждём выполнения заявки по HTTPS.'}:{detail:'Срок заявки истёк. Проверьте связь по HTTPS и повторите проверку.'})
+ }else if(allowed&&!delegated&&r.ssh_result){
+  const note=document.createElement('span');note.className='fixNote';note.textContent=r.ssh_result;
+  $('sshReason').append(note)
+ }
  if($('goCard'))$('goCard').onclick=()=>detail(r.id);
  if(allowed)$('connectNow').onclick=()=>openDesk([r]);
  if($('probeNow'))$('probeNow').onclick=async e=>{
   const btn=e.currentTarget,output=$('sshReason');
-  btn.disabled=true;output.textContent='Проверяем вход…';
+  btn.disabled=true;delete output.dataset.pending;output.classList.remove('up','error');output.textContent='Проверяем вход…';
   try{
    const result=await api('probe-now',{id:r.id});
-   output.textContent=result.detail;await load()
-  }catch(err){output.textContent=err.message}finally{btn.disabled=false}
+   sshOutcome(r,output,result);await load()
+  }catch(err){sshOutcome(r,output,{detail:err.message})}finally{btn.disabled=false}
  }
 }
 function link(r){
@@ -59,7 +112,7 @@ function sshLink(r){
  const age=Date.now()/1000-r.probed;
  return connected&&age>=-5&&age<150&&r.link?r.link:'unknown'
 }
-function last(r){if(r.is_local)return 'Этот ПК';return r.seen?date(r.seen):'Нет данных'}
+function last(r){if(r.is_local)return 'Этот ПК';return r.seen?relTime(r.seen):'Нет данных'}
 let rows=[],events=[],view=-1,timer,busy=false;
 function notify(s){$('toast').textContent=s;$('toast').hidden=false;clearTimeout(timer);timer=setTimeout(()=>$('toast').hidden=true,6500)}
 async function api(op,args={}){
@@ -106,6 +159,26 @@ async function run(op,args={}){
 function change(v){net='';view=v;$('search').value='';$('status').value='';render()}
 const state=r=>r.error?2:r.success?1:0, names=['Нет данных','Успешно','Ошибка'];
 function render(){
+ const pending=modal.querySelector('[data-pending="1"]');
+ if(modal.open&&pending){
+  const pc=rows.find(x=>x.id===Number(pending.dataset.id));
+  if(!pc||(!pc.ssh_pending&&!pc.ssh_result)){
+   delete pending.dataset.pending;pending.classList.remove('up');pending.classList.add('error');
+   pending.textContent='Заявка отменена или привязка изменена. Повторите проверку.'
+  }else if(!pc.ssh_pending&&pc.ssh_result){
+   pending.textContent=pc.ssh_result;
+   if(pc.probed){
+    delete pending.dataset.pending;
+    pending.classList.toggle('up',pc.link==='up');
+    pending.classList.toggle('error',pc.link!=='up');
+    pending.textContent+=' '+(pc.link==='up'?'Проверено. Вход по SSH работает.':pc.ssh_hint||'Проверьте соединение повторно.')
+   }
+  }else if(pc.ssh_pending&&pc.ssh_until<Date.now()/1000){
+   pending.textContent='Срок заявки истёк. Проверьте связь по HTTPS и повторите проверку.';
+   pending.classList.remove('up');pending.classList.add('error');
+   delete pending.dataset.pending
+  }
+ }
  if(modal.open&&$('check')){
   const pc=rows.find(x=>x.id===Number(modal.dataset.id));
   if(pc){
@@ -129,7 +202,18 @@ function render(){
  $('list').closest('article').hidden=tree||admins||updatesPage;
  $('sites').innerHTML=orgs.flatMap(o=>sites.filter(s=>s.org===o).map(s=>nav(s.id,2,groups[s.id],counts[s.id]))).join('');
  $('title').textContent=journal?'Журнал действий':groups[view]|| orgs[-view-3]||'Компьютеры';
- for(const id of ['hub','bulk','network','bar','actions','cards'])$(id).style.display=journal||tree||admins||updatesPage?'none':'';
+ const isCatalog=!journal&&!tree&&!admins&&!updatesPage;
+ $('viewSwitch').hidden=journal||admins||updatesPage;
+ $('asTable').setAttribute('aria-pressed',String(!tree));
+ $('asTree').setAttribute('aria-pressed',String(tree));
+ $('logBar').hidden=!journal;
+ $('certWarn').hidden=delegated||!server.receiving||server.certDaysLeft===null||server.certDaysLeft===undefined||server.certDaysLeft>30||admins||updatesPage;
+ if(!$('certWarn').hidden){
+  $('certWarn').innerHTML='<span>Сертификат HTTPS истекает '+esc(date(server.certExpires))+' (осталось '+server.certDaysLeft+' дн.).</span><button type="button" id="warnRenew">Обновить сертификат</button>';
+  $('warnRenew').onclick=manage
+ }
+ for(const id of ['hub','network','bar','actions','cards'])$(id).style.display=isCatalog?'':'none';
+ if(!isCatalog)$('bulk').hidden=true;
  $('note').textContent=journal?'Последние 200 событий.':'Проверка SSH примерно раз в минуту. «Нет связи» может означать отключение ПК, сбой сети, ViPNet или SSH.';
  if(updatesPage){$('title').textContent='Обновления';$('note').textContent='';return}
  if(admins){$('title').textContent='Администраторы';$('note').textContent='';return}
@@ -139,7 +223,10 @@ function render(){
   return
  }
  $('treePage').replaceChildren();
- if(journal){$('list').innerHTML='<table><tr><th>Время</th><th>Событие</th></tr>'+events.map(e=>'<tr><td>'+date(e.at)+'</td><td>'+esc(e.event)+'</td></tr>').join('')+'</table>';return}
+ if(journal){
+  $('logSearch').value=logFilter.q;$('logKind').value=logFilter.kind;
+  drawLog();return
+ }
  const totals=orgs.map((org,i)=>{
   const loc=sites.filter(s=>s.org===org);
   return [-3-i,org,loc.reduce((n,s)=>n+counts[s.id],0),loc.map(s=>s.place+' — '+counts[s.id]).join(' / ')]
@@ -147,24 +234,41 @@ function render(){
  $('cards').innerHTML=[[-1,'Всего компьютеров',rows.length,'Организаций · '+orgs.filter(o=>o!=='Без организации').length+' / Площадок · '+new Set(sites.filter(s=>s.org!=='Без организации').map(s=>s.place)).size],...totals].map(([v,t,n,s],i)=>'<button data-view="'+v+'" class="'+(v===view?'chosen':'')+'"><i>'+icon(i?2:0)+'</i>'+esc(t)+'<strong>'+n+'</strong><span>'+esc(s)+'</span></button>').join('');
  const q=$('search').value.toLowerCase(),st=$('status').value;
  const base=rows.filter(r=>(view===-1||r.site===view||view<=-3&&siteFor(r.site).org===orgs[-view-3])&&(!st||names[state(r)]===st)&&[groups[r.site],sectorName(r),r.room,r.person,r.label,r.host,r.vpn_id,r.vpn_expected,...Object.values(JSON.parse(r.vpn_info)),...Object.values(JSON.parse(r.info))].join(' ').toLowerCase().includes(q));
- const filtered=base.filter(r=>!net||link(r)===net);
- $('network').innerHTML=Object.entries({'':'Все',...links}).map(([key,title])=>
- '<button data-net="'+key+'" class="'+(net===key?'selected ':'')+key+'">'+(key?'● ':'')+title+' <b>'+(key?base.filter(r=>link(r)===key).length:base.length)+'</b></button>').join('');
+ const matchNet=(r,key)=>!key?true:key==='help'?needsHelp(r):link(r)===key||((key==='error'||key==='down')&&sshLink(r)===key);
+ const filtered=base.filter(r=>matchNet(r,net));
+ const netOpts={'':'Все',help:'Нужна помощь',...links};
+ $('network').innerHTML=Object.entries(netOpts).map(([key,title])=>
+ '<button data-net="'+key+'" class="'+(net===key?'selected ':'')+key+'">'+(key?'● ':'')+title+' <b>'+(key?base.filter(r=>matchNet(r,key)).length:base.length)+'</b></button>').join('');
  visible=filtered;
  chosen=new Set(visible.filter(r=>chosen.has(r.id)).map(r=>r.id));
  $('count').textContent='Найдено: '+filtered.length;
- $('list').innerHTML=filtered.length?'<table><thead><tr><th>Компьютер</th><th>Орг. · Площадка</th><th>Состояние · Был в сети</th><th>Канал и ViPNet Client</th><th>Последний сбор</th><th>Доступ</th></tr></thead><tbody>'+filtered.map(r=>{
- const a=JSON.parse(r.info);
- return '<tr data-id="'+r.id+'" tabindex="0"><td><div><input type="checkbox" class="pick" value="'+r.id+'" aria-label="Выбрать '+esc(r.host)+'"><div class="identity"><b>'+esc(r.label||a.hostname||r.host)+'</b>'+(r.room?'<br><span>Каб. '+esc(r.room)+'</span>':'')+(r.person?'<br><span class="who">'+esc(r.person)+'</span>':'')+'<br><span>'+esc(r.host)+(a.distro?' · '+esc(a.distro):'')+'</span></div></div></td><td>'+esc(groups[r.site])+(r.sector?'<br><span class="who">'+esc(sectorName(r))+'</span>':'')+'</td><td><span class="badge '+link(r)+'">● '+links[link(r)]+'</span><br><span>'+last(r)+'</span></td><td>'+shortChannel(r)+'</td><td><span class="badge s'+state(r)+'">● '+esc(r.error||names[state(r)])+'</span><br><span>'+date(r.checked)+'</span></td><td><button '+sshAttr(r)+' data-ssh="'+r.id+'">'+icon(3)+' SSH</button></td></tr>'
+ $('list').innerHTML=filtered.length?'<table><thead><tr><th><input type="checkbox" id="pickAll" aria-label="Выбрать все видимые"> Компьютер</th><th>Орг. · Площадка</th><th>Связь · Был в сети</th><th>Канал и ViPNet</th><th>Последний сбор</th><th>Доступ</th></tr></thead><tbody>'+filtered.map(r=>{
+ const a=JSON.parse(r.info),s=sshLink(r),hf=httpsFresh(r);
+ const sshPill=r.is_local?'<span class="badge local">● Локально</span>':'<button type="button" class="badge sshPill '+s+'" data-help="'+r.id+'" title="'+esc(r.ssh_hint||'Нажмите, чтобы проверить связь')+'">● '+esc(s==='up'?'SSH ✓':s==='unknown'?'SSH ?':'SSH: '+links[s])+'</button>';
+ const httpsPill=r.paired?'<span class="badge httpsPill '+(hf?'up':'error')+'" title="Отчёт HTTPS · '+esc(date(r.reported))+'">HTTPS '+(hf?'✓':'✕')+'</span>':'';
+ return '<tr data-id="'+r.id+'" tabindex="0"><td><div><input type="checkbox" class="pick" value="'+r.id+'" aria-label="Выбрать '+esc(r.host)+'"><div class="identity"><b>'+esc(r.label||a.hostname||r.host)+'</b>'+(r.room?'<br><span>Каб. '+esc(r.room)+'</span>':'')+(r.person?'<br><span class="who">'+esc(r.person)+'</span>':'')+'<br><span>'+esc(r.host)+(a.distro?' · '+esc(a.distro):'')+'</span></div></div></td><td>'+esc(groups[r.site])+(r.sector?'<br><span class="who">'+esc(sectorName(r))+'</span>':'')+'</td><td><div class="chRow">'+sshPill+httpsPill+'</div><span title="'+esc(r.seen?date(r.seen):'')+'">'+esc(last(r))+'</span></td><td>'+shortChannel(r)+'</td><td><span class="badge s'+state(r)+'">● '+esc(r.error||names[state(r)])+'</span><br><span title="'+esc(date(r.checked))+'">'+esc(r.checked?relTime(r.checked):'—')+'</span></td><td><button '+sshAttr(r)+' data-ssh="'+r.id+'">'+icon(3)+' SSH</button></td></tr>'
  }).join('')+'</tbody></table>':'<div class="empty"><h2>'+(rows.length?'Совпадений нет':(delegated?'Нет доступных ПК':'Добавьте первый компьютер'))+'</h2><p>'+(rows.length?'Измените фильтры или строку поиска.':(delegated?'Проверьте назначенные права у владельца.':'Укажите адрес или псевдоним из ~/.ssh/config и выберите площадку.'))+'</p></div>'
  refreshChoice()
 }
+function drawLog(){
+ const q=logFilter.q.trim().toLowerCase(),kind=logFilter.kind;
+ const shown=events.filter(e=>(!kind||logCategory(e.event)===kind)&&(!q||e.event.toLowerCase().includes(q)));
+ $('logCount').textContent='Показано: '+shown.length+' из '+events.length;
+ $('list').innerHTML=shown.length?'<table><tr><th>Время</th><th>Событие</th></tr>'+shown.map(e=>'<tr><td>'+date(e.at)+'</td><td>'+esc(e.event)+'</td></tr>').join('')+'</table>':'<div class="empty"><h2>Записей не найдено</h2><p>Измените фильтр или очистите строку поиска.</p></div>'
+}
 function refreshChoice(){
  const n=chosen.size;
+ $('bulk').hidden=!n;
+ $('bulkCount').textContent=n?'Выбрано · '+n:'Все видимые';
  $('mark').checked=n>0&&n===visible.length;
  $('mark').indeterminate=n>0&&n<visible.length;
  $('mark').disabled=!visible.length;
- $('online').disabled=!visible.some(r=>link(r)==='up');
+ if($('pickAll')){
+  $('pickAll').checked=n>0&&n===visible.length;
+  $('pickAll').indeterminate=n>0&&n<visible.length;
+  $('pickAll').disabled=!visible.length
+ }
+ $('online').disabled=!visible.some(r=>sshLink(r)==='up');
  $('clear').disabled=!n;
  $('arrange').disabled=!n||!connected;
  $('selected').disabled=!n||!connected||busy||visible.some(r=>chosen.has(r.id)&&r.file_only);
@@ -189,9 +293,9 @@ function confirmSSH(selected){
  show('Мульти-SSH · '+ids.length+' ПК',
   '<p>Проверьте адреса перед подключением. Для каждого ПК откроется отдельный терминал внутри программы.</p><div class="targets">'+
   selected.map(r=>'<div><span class="'+link(r)+'">●</span><div><b>'+esc(r.host)+'</b><br>'+esc(groups[r.site])+(r.label?' · '+esc(r.label):'')+'</div></div>').join('')+
-  '</div><p>В общей строке можно отправить команду отмеченным ПК. Внутри каждой панели ввод раздельный.</p><button class="primary" id="openDesk">Открыть в программе</button> <button id="startGrid">Внешний tmux</button>');
+  '</div><p>В общей строке можно отправить команду отмеченным ПК. Внутри каждой панели ввод раздельный.</p><button class="primary" id="openDesk">Открыть в программе</button>'+(!delegated&&server.tmux?' <button id="startGrid">Внешний tmux</button>':''));
  $('openDesk').onclick=()=>openDesk(selected);
- $('startGrid').onclick=()=>run('multi',{ids})
+ if($('startGrid'))$('startGrid').onclick=()=>run('multi',{ids})
 }
 function show(title,html){
  modal.innerHTML='<div class="line"><h2>'+esc(title)+'</h2><button id="close" aria-label="Закрыть">×</button></div><div class="modalBody">'+html+'<p id="err" role="alert"></p></div>';
@@ -208,7 +312,7 @@ function show(title,html){
 $('add').onclick=()=>editor();
 function editor(r){
  const editRevision=revision;
- show(r?'Изменить карточку':'Новый компьютер','<form id="form"><label>Организация · Площадка<select id="group">'+groups.map((g,i)=>'<option value="'+i+'">'+esc(g)+'</option>').join('')+'</select></label><label>Сектор<select id="pcSector"></select></label><label>SSH-адрес или псевдоним<input required maxlength="253" id="host" placeholder="pc-01 или 10.1.2.3"></label><label>ФИО ответственного<input id="person" maxlength="160" autocomplete="off" placeholder="Необязательно"></label><label>Кабинет<input maxlength="40" id="room" placeholder="Например, 214А"></label><label>Описание<input maxlength="80" id="label" placeholder="Например, рабочее место № 2"></label><p>Пользователь и порт задаются в ~/.ssh/config. Добавляйте только разрешённые узлы.</p><button class="primary">Добавить</button></form>');
+ show(r?'Изменить карточку':'Новый компьютер','<form id="form"><label>Организация · Площадка<select id="group">'+sites.map(s=>'<option value="'+s.id+'">'+esc(groups[s.id])+'</option>').join('')+'</select></label><label>Сектор<select id="pcSector"></select></label><label>SSH-адрес или псевдоним<input required maxlength="253" id="host" placeholder="pc-01 или 10.1.2.3"></label><label>ФИО ответственного<input id="person" maxlength="160" autocomplete="off" placeholder="Необязательно"></label><label>Кабинет<input maxlength="40" id="room" placeholder="Например, 214А"></label><label>Описание<input maxlength="80" id="label" placeholder="Например, рабочее место № 2"></label><p>Пользователь и порт задаются в ~/.ssh/config. Добавляйте только разрешённые узлы.</p><button class="primary">Добавить</button></form>');
  $('group').value=defaultSite();
  if(r){$('group').value=r.site;$('host').value=r.host;$('host').readOnly=true;$('room').value=r.room;$('person').value=r.person;$('label').value=r.label;document.querySelector('#form button').textContent='Сохранить'}
  bindSector('group','pcSector',r?.sector);
@@ -218,8 +322,29 @@ function editor(r){
 };
 function detail(id){
  modal.dataset.id=id;
- const r=rows.find(x=>x.id===id),a=JSON.parse(r.info);
- show(r.label||r.host,reportCard(r,a)+'<button class="primary" id="check">Собрать</button> <button id="ssh">SSH</button> <button id="edit">Изменить</button> <button id="del" class="danger">Удалить</button><div><button id="testAccess">Проверить SSH и сбор</button><p id="accessResult" role="status"></p></div>');
+ const r=rows.find(x=>x.id===id);
+ if(!r)return;
+ const a=JSON.parse(r.info);
+ show(r.label||r.host,reportCard(r,a)+'<button class="primary" id="check">Собрать</button> <button id="ssh">SSH</button> <button id="edit">Изменить</button> '+(!delegated&&!r.is_local&&!r.paired&&server.receiving?'<button id="cardInvite">Привязать клиент</button> ':'')+'<button id="del" class="danger">Удалить</button><div><button id="testAccess">Проверить SSH и сбор</button><p id="accessResult" role="status"></p></div>');
+ if($('cardInvite'))$('cardInvite').onclick=()=>{
+  const withSSH=confirm('Предложить управление по SSH в приглашении для '+r.host+'?\n\nОК — отчёты и SSH.\nОтмена — создать приглашение только для отчётов.');
+  $('cardInvite').disabled=true;
+  api('invite',{id:r.id,ssh:withSSH}).then(card=>{
+   saveFile('nodeharbor-'+r.host+'.json',card);
+   notify('Приглашение создано до '+date(card.expires)+(card.ssh?' · SSH '+card.ssh:''));
+   return load()
+  }).catch(e=>{$('err').textContent=e.message}).finally(()=>{if($('cardInvite'))$('cardInvite').disabled=false})
+ };
+ if($('pcHistory'))$('pcHistory').ontoggle=async e=>{
+  if(!e.currentTarget.open)return;
+  const box=$('pcEvents');box.textContent='Загружаем…';
+  try{
+   const {events:items}=await api('pc-events',{id:r.id});
+   if(!box.isConnected)return;
+   box.innerHTML=items.length?items.map(ev=>'<div class="evRow"><small>'+date(ev.at)+'</small><span>'+esc(ev.event)+'</span></div>').join(''):'<p>Событий по этому ПК пока нет.</p>'
+  }catch(err){if(box.isConnected)box.textContent=err.message}
+ };
+ if(restricted&&$('pcHistory'))$('pcHistory').hidden=true;
  if(blockedSSH(r)){$('ssh').disabled=true;$('ssh').textContent='SSH недоступен'}
  if(r.file_only){
   $('testAccess').hidden=$('check').hidden=true;
@@ -233,23 +358,29 @@ function detail(id){
   }
  }
  bindReport(r);
+ if(!blockedSSH(r)&&!r.is_local&&!delegated&&r.ssh_pending&&r.ssh_until>Date.now()/1000){
+  sshOutcome(r,$('accessResult'),{pending:true,detail:'Ждём выполнения заявки по HTTPS.'})
+ }
  $('testAccess').onclick=async e=>{
   const btn=e.currentTarget,output=$('accessResult');btn.disabled=true;
+  delete output.dataset.pending;output.classList.remove('up','error');
   output.textContent='Проверяем вход и пробный сбор…';
   try{
    const report=await api('test-access',{id});
-   output.className=report.ok?'up':'error';output.textContent=report.detail
-  }catch(err){output.textContent=err.message}finally{btn.disabled=false}
+   sshOutcome(r,output,report)
+  }catch(err){sshOutcome(r,output,{detail:err.message})}finally{btn.disabled=false}
  };
  $('edit').onclick=()=>editor(r);$('check').onclick=()=>collectRows([id],true);$('ssh').onclick=()=>openDesk([r]);$('del').onclick=()=>{if(confirm('Удалить '+r.host+' и его отчёт из реестра?'))run('delete',{id})}
 }
 document.onclick=e=>{
+ if(e.target.id==='pickAll'){choose(e.target.checked?visible:[]);return}
  if(e.target.matches('.pick')){
   const id=+e.target.value;
   if(e.target.checked)chosen.add(id);else chosen.delete(id);
   refreshChoice();return
  }
  const b=e.target.closest('button'),tr=e.target.closest('tr[data-id]');
+ if(b?.dataset.help){connectionHelp(rows.find(r=>r.id===+b.dataset.help));return}
  if(b?.hasAttribute('data-net')){net=b.dataset.net;render()}
  else if(b?.dataset.view)change(b.dataset.view==='tree'?'tree':+b.dataset.view);
  else if(b?.dataset.ssh)openDesk([rows.find(r=>r.id===+b.dataset.ssh)]);
@@ -257,6 +388,22 @@ document.onclick=e=>{
 };
 document.onkeydown=e=>{if(e.key==='Enter'&&e.target.matches('tr[data-id]'))detail(+e.target.dataset.id)};
 $('search').oninput=render;$('status').onchange=render;
+$('logSearch').oninput=()=>{logFilter.q=$('logSearch').value;drawLog()};
+$('logKind').onchange=()=>{logFilter.kind=$('logKind').value;drawLog()};
+$('asTable').onclick=()=>{if(view==='tree')change(-1)};
+$('asTree').onclick=()=>{if(view!=='tree'){treePick.clear();change('tree')}};
+$('exportCSV').onclick=()=>{
+ const safe=v=>{const s=String(v??'');return /^[=+\-@\t\r]/.test(s)?"'"+s:s};
+ const cell=v=>'"'+safe(v).replaceAll('"','""')+'"';
+ const head=['Организация','Площадка','Сектор','ФИО','Кабинет','Адрес','Описание','ОС','Статус SSH','HTTPS','Последний сбор','Последний ответ'];
+ const body=visible.map(r=>{
+  const a=JSON.parse(r.info),s=siteFor(r.site);
+  return [s.org,s.place,sectorName(r),r.person,r.room,r.host,r.label,a.distro,links[sshLink(r)],r.paired?date(r.reported):'',r.error||names[state(r)],r.seen?date(r.seen):'']
+ });
+ const csv='\uFEFF'+[head,...body].map(line=>line.map(cell).join(';')).join('\r\n');
+ const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([csv],{type:'text/csv;charset=utf-8'}));
+ a.download='nodeharbor-computers.csv';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),5000)
+};
 $('sync').innerHTML=icon(4)+' Собрать всё';
 $('sync').onclick=()=>{if(!rows.length)return notify('Сначала добавьте компьютер');if(confirm('Собрать сведения со всех ПК в реестре ('+rows.length+'), включая скрытые фильтрами?'))run('all')};
 $('selected').onclick=()=>collectRows([...chosen],false);
@@ -279,7 +426,7 @@ function bindSector(groupId,selectId,current){
  update(current);group.onchange=()=>update(select.value)
 }
 function sectorEditor(site,item){
- const rev=revision, org=sites[site].org;
+ const rev=revision, org=siteFor(site).org;
  const used=item&&rows.some(r=>r.sector===item.id);
  show(item?'Изменить сектор':'Новый сектор','<form id="sectorForm"><p>'+esc(org)+' · Все площадки</p><label>Название сектора<input id="sectorName" maxlength="60" required placeholder="Например, Бухгалтерия"></label><p>Сектор можно назначать компьютерам этой организации на любой площадке.</p>'+
  (item?(used?'<p>Удалить сектор можно после переноса всех его ПК.</p>':'<button type="button" class="danger" id="removeSector">Удалить пустой сектор</button>'):'')+
@@ -333,7 +480,7 @@ function wireDrag(){
   if(!r||r.pinned||revision!==source.revision)return notify('Реестр изменился. Повторите перенос.');
   const key=target.dataset.branch;
   const [id,unit]=key.slice(1).split('-').map(Number);
-  const org=sites[id].org;
+  const org=siteFor(id).org;
   const same=org===siteFor(r.site).org;
   const sector=key[0]==='u'?unit:same?r.sector:0;
   const choices=sites.filter(s=>s.org===org);
@@ -375,11 +522,11 @@ function matchPC(r){
  const f=treeFilter,site=siteFor(r.site),info=JSON.parse(r.info);
  const fields={host:[r.host,r.label,info.hostname,info.interfaces,info.firstVirtualIp,info.firewallIp].join(' '),person:r.person,room:r.room,org:site.org,place:site.place,sector:sectorName(r)};
  const text=f.field==='any'?Object.values(fields).join(' '):fields[f.field];
- return (!f.status||link(r)===f.status)&&(!f.pin||String(r.pinned)===f.pin)&&f.q.trim().toLowerCase().split(/\s+/).every(w=>String(text||'').toLowerCase().includes(w))
+ return (!f.status||(f.status==='help'?needsHelp(r):link(r)===f.status))&&(!f.pin||String(r.pinned)===f.pin)&&f.q.trim().toLowerCase().split(/\s+/).every(w=>String(text||'').toLowerCase().includes(w))
 }
 function treeFilters(){
  const opts=obj=>Object.entries(obj).map(([v,n])=>'<option value="'+v+'">'+n+'</option>').join('');
- return '<div id="treeFilters"><select id="tfField" aria-label="Поле поиска">'+opts(treeFields)+'</select><input id="tfSearch" type="search" aria-label="Поиск в дереве" placeholder="Поиск в дереве…"><select id="tfStatus" aria-label="Статус"><option value="">Все статусы</option>'+opts(links)+'</select><select id="tfPin" aria-label="Закрепление"><option value="">Все замки</option><option value="1">Закреплены</option><option value="0">Свободны</option></select><button id="tfClear">Сбросить</button><span id="tfCount"></span></div>'
+ return '<div id="treeFilters"><select id="tfField" aria-label="Поле поиска">'+opts(treeFields)+'</select><input id="tfSearch" type="search" aria-label="Поиск в дереве" placeholder="Поиск в дереве…"><select id="tfStatus" aria-label="Статус"><option value="">Все статусы</option><option value="help">Нужна помощь</option>'+opts(links)+'</select><select id="tfPin" aria-label="Закрепление"><option value="">Все замки</option><option value="1">Закреплены</option><option value="0">Свободны</option></select><button id="tfClear">Сбросить</button><span id="tfCount"></span></div>'
 }
 let updateTree=()=>{};
 function setupTree(branches,tick){
@@ -395,7 +542,7 @@ function setupTree(branches,tick){
    const status=el.querySelector('[data-state]'),s=link(r);
    status.textContent='● '+links[s];status.className='nodeState '+s;
    if(r.ssh_hint&&sshLink(r)!=='unknown'&&!blockedSSH(r)){
-    status.textContent=s==='agent'?'Отчёт ✓ · SSH ✕':r.ssh_hint.startsWith('Вход')?'Вход отклонён':r.ssh_hint.startsWith('Ключ')?'Сверьте ключ':r.ssh_hint.startsWith('Имя')?'Имя не найдено':r.ssh_hint.startsWith('Порт')?'Порт закрыт':'Нет связи SSH';
+    status.textContent=s==='agent'?'Отчёт ✓ · SSH ✕':r.ssh_hint.startsWith('Вход')?'Вход отклонён':r.ssh_hint.startsWith('Ключ')?'Сверьте ключ':r.ssh_hint.startsWith('Имя')?'Имя не найдено':r.ssh_hint.startsWith('Порт')?'Порт закрыт':r.ssh_hint.startsWith('Ошибка настроек')?'Ошибка настроек SSH':'Нет связи SSH';
     status.classList.add('error')
    }
    status.title=r.ssh_hint||'Проверить связь · последний ответ '+last(r);
@@ -515,7 +662,7 @@ function drawTree(){
   all.forEach(el=>el.open=open);$('fold').textContent=open?'Свернуть всё':'Развернуть всё'
  };
  for(const [attr,mode] of [['rename','rename'],['newsite','add'],['edit','edit']]){
-  for(const btn of $('orgList').querySelectorAll('[data-'+attr+']'))btn.onclick=e=>{e.preventDefault();orgEditor(mode,sites[+btn.dataset[attr]])}
+  for(const btn of $('orgList').querySelectorAll('[data-'+attr+']'))btn.onclick=e=>{e.preventDefault();orgEditor(mode,siteFor(+btn.dataset[attr]))}
  }
  for(const btn of $('orgList').querySelectorAll('[data-person]'))btn.onclick=()=>personEditor(rows.find(r=>r.id===+btn.dataset.person));
  function tick(){
@@ -580,7 +727,7 @@ function planForm(mode){
  if(mode==='detach')fields+='<p>ПК перейдут в группу «Без организации». Карточки, ФИО и привязки сохранятся.</p>';
  show(names[mode],'<form id="planForm">'+fields+'<div class="line"><button id="backTree" type="button">← К дереву</button><button class="primary" id="previewPlan">Предпросмотр →</button></div></form>');
  $('backTree').onclick=directoryPanel;
- if(mode==='assign')$('addSectorHere').onclick=()=>sectorEditor(sites.find(s=>s.org===sites[rows.find(r=>treePick.has(r.id)).site].org).id);
+ if(mode==='assign')$('addSectorHere').onclick=()=>sectorEditor(sites.find(s=>s.org===siteFor(rows.find(r=>treePick.has(r.id)).site).org).id);
  if(mode==='merge'){
   $('dest').onchange=()=>{
    $('sources').innerHTML=real.filter(s=>s.id!==+$('dest').value).map(s=>'<label class="inlineCheck"><input type="checkbox" value="'+s.id+'">'+esc(s.org)+'</label>').join('')

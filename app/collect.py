@@ -202,7 +202,7 @@ def write_card():
     if node and not re.fullmatch('[a-fA-F0-9]{8}',node):
         parser.error('ID узла должен содержать 8 шестнадцатеричных символов.')
     item.update(info=inventory(True,node),collected=int(time.time()))
-    path=Path(args.output or ('orbit-'+host[:100]+'-'+time.strftime('%Y%m%d-%H%M%S')+'.json'))
+    path=Path(args.output or ('nodeharbor-'+host[:100]+'-'+time.strftime('%Y%m%d-%H%M%S')+'.json'))
     os.umask(0o077)
     try:
         with path.open('x',encoding='utf-8') as out:

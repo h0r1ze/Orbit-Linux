@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Multi-user Linux inventory console."""
-import ssh_help, legacy, updates, transfer, collect, socket, access, receiver, enrollment, viewers, recovery
+import structure, monitor as _monitor, ssh_fix, ssh_help, legacy, updates, transfer, collect, socket, access, receiver, enrollment, viewers, recovery
 import csv, threading, sys, desk, doctor, repair
 import argparse, concurrent.futures, datetime, fcntl, http.server, json, os, pathlib, re
 import secrets, selectors, shlex, shutil, sqlite3, subprocess, time, webbrowser
@@ -55,6 +55,7 @@ def init():
         if 'ssh_hint' not in columns:
             db.execute("ALTER TABLE pc ADD COLUMN ssh_hint TEXT NOT NULL DEFAULT ''")
         legacy.initialize(db)
+        ssh_fix.initialize(db)
         if 'room' not in columns:
             db.execute("ALTER TABLE pc ADD COLUMN room TEXT NOT NULL DEFAULT ''")
         if 'pinned' not in columns:
@@ -84,63 +85,20 @@ def init():
 wake=threading.Event()
 stopping=threading.Event()
 
+def _self():
+    return sys.modules[__name__]
+
 def record(db,pc,status,t,hint=''):
-    # A late result must not overwrite newer evidence.
-    old=db.execute('SELECT link,probed FROM pc WHERE id=?',(pc['id'],)).fetchone()
-    if not old or old['probed']>t:
-        return
-    db.execute("""UPDATE pc SET link=?,probed=?,seen=max(seen,?),ssh_hint=? WHERE id=? AND host=?""",
-               (status,t,t if status=='up' else 0,hint,pc['id'],pc['host']))
-    if old['link']!=status:
-        log(db,pc['host']+' · '+(hint or {'up':'В сети','down':'Нет связи','error':'Ошибка SSH'}[status]))
+    return _monitor.record(db,pc,status,t,log,hint)
 
 def probe(pc):
-    if stopping.is_set():
-        return
-    if pc.get('is_local'):
-        with database() as db:
-            db.execute('UPDATE pc SET probed=? WHERE id=?',(now(),pc['id']))
-        return
-    args=ssh_for(pc['host'])+['-T','-oBatchMode=yes','-oRemoteCommand=none','-oLogLevel=ERROR',
-              '-oConnectionAttempts=1',pc['host'],'true']
-    try:
-        result=subprocess.run(args,stdin=subprocess.DEVNULL,stdout=subprocess.DEVNULL,
-                              stderr=subprocess.PIPE,timeout=12,env=dict(os.environ,LC_ALL='C'))
-        status='up' if result.returncode==0 else 'error'
-        hint=ssh_help.explain(result.stderr) if result.returncode else ''
-        if result.returncode==255 and any(msg in result.stderr.lower() for msg in (
-                b'connection timed out',b'no route to host',b'network is unreachable',
-                b'connection refused',b'connection to host timed out',b'temporary failure in name resolution',b'connection reset',b'connection closed by')):
-            status='down'
-    except subprocess.TimeoutExpired:
-        status='down'
-        hint=ssh_help.explain(b'timed out')
-    except OSError:
-        status='error'
-        hint=ssh_help.explain(b'not installed')
-    with database() as db:
-        db.execute('BEGIN IMMEDIATE')
-        record(db,pc,status,now(),hint)
+    return _monitor.probe(pc,_self())
 
 def poll(force=False):
-    with (DATA/'monitor.lock').open('a') as lock:
-        try:
-            fcntl.flock(lock,fcntl.LOCK_EX|fcntl.LOCK_NB)
-        except BlockingIOError:
-            return
-        due=[r for r in pcs() if not r['file_only'] and (force or not 0<=now()-r['probed']<60)]
-        due.sort(key=lambda r:r['probed'])
-        with concurrent.futures.ThreadPoolExecutor(8) as pool:
-            list(pool.map(probe,due))
+    return _monitor.poll(_self(),force)
 
 def monitor():
-    while not stopping.is_set():
-        try:
-            poll()
-        except (OSError,sqlite3.Error,RuntimeError) as err:
-            print('Мониторинг:',err,flush=True)
-        wake.wait(5)
-        wake.clear()
+    return _monitor.monitor(_self())
 
 operator=threading.local()
 
@@ -153,7 +111,7 @@ def pcs(db=None):
     if db is None:
         with database() as conn:
             return pcs(conn)
-    result=[dict(r) for r in db.execute('SELECT pc.*,coalesce(agents.reported,0) AS reported,agents.credential IS NOT NULL AS paired,agents.sshuser,agents.node,agents.until AS invited FROM pc LEFT JOIN agents ON pc.id=agents.pc ORDER BY pc.id')]
+    result=[dict(r) for r in db.execute('SELECT pc.*,coalesce(agents.reported,0) AS reported,agents.credential IS NOT NULL AS paired,agents.sshuser,agents.node,agents.ssh_result,agents.ssh_diag,agents.ssh_until,coalesce(length(agents.ssh_job),0)>0 AS ssh_pending,agents.until AS invited FROM pc LEFT JOIN agents ON pc.id=agents.pc ORDER BY pc.id')]
     for pc in result:
         node=pc.pop('node')
         if node:
@@ -161,109 +119,24 @@ def pcs(db=None):
     return result
 
 def execute(host,node=''):
-    if node and not re.fullmatch('[a-fA-F0-9]{8}',node):
-        raise ValueError('Некорректный ID узла')
-
-    args=ssh_for(host)+['-T','-oBatchMode=yes','-oRemoteCommand=none',host,'/usr/bin/python3 -I - '+(node or 'full')]
-    with (ROOT/'collect.py').open('rb') as src, subprocess.Popen(
-            args,stdin=src,stdout=subprocess.PIPE,stderr=subprocess.DEVNULL) as p:
-        try:
-            end=time.monotonic()+32
-            data=b''
-            with selectors.DefaultSelector() as sel:
-                sel.register(p.stdout,selectors.EVENT_READ)
-                while sel.select(max(0,end-time.monotonic())):
-                    chunk=os.read(p.stdout.fileno(),4096)
-                    if not chunk:
-                        break
-                    data+=chunk
-                    if len(data)>65536 or time.monotonic()>end:
-                        raise ValueError()
-                else:
-                    raise TimeoutError()
-            code=p.wait(timeout=max(0,end-time.monotonic()))
-            if code:
-                return None,('Ошибка SSH' if code==255 else 'Ошибка сбора')
-            obj=json.loads(data)
-            if type(obj)!=dict or set(obj)!=set(FIELDS) or any(
-                    type(v)!=str or len(v)>512 or (v and not v.isprintable()) for v in obj.values()):
-                raise ValueError()
-            return json.dumps(obj),''
-        finally:
-            if p.poll() is None:
-                p.kill()
+    return _monitor.execute(host,_self(),node)
 
 vpn_lock=threading.Lock()
 
 def check(pc):
-    if pc.get('file_only'):
-        return True
-    started=time.monotonic()
-    node=pc['vpn_id'] if pc['vpn_source']=='pc' else ''
-    try:
-        if pc.get('is_local'):
-            info,error=json.dumps(collect.inventory(True,node)),''
-        else:
-            info,error=execute(pc['host'],node)
-    except (TimeoutError,subprocess.TimeoutExpired):
-        info,error=None,'Нет ответа'
-    except (ValueError,OSError,RecursionError,subprocess.CalledProcessError):
-        info,error=None,'Ошибка отчёта'
-    t=now()
-    elapsed=round((time.monotonic()-started)*1000)
-    vpn=None
-    if pc['vpn_source']=='server':
-        with vpn_lock:
-            vpn=collect.vipnet(pc['vpn_id'])
-    elif info:
-        obj=json.loads(info)
-        vpn={k:obj.get(k,'') for k in collect.VPN}
-        if pc['vpn_id'] and vpn['node'] and vpn['node'].upper()!=pc['vpn_id']:
-            vpn={'diag':'ID в ответе не совпадает'}
-    with database() as db:
-        db.execute("""UPDATE pc SET checked=?,error=?,info=coalesce(?,info),
-            success=coalesce(?,success),elapsed=coalesce(?,elapsed),received=coalesce(?,received),
-            delivery=CASE WHEN ? IS NULL THEN delivery ELSE 'ssh' END
-            WHERE id=?""",(t,error,info,t if info else None,elapsed if info else None,
-                            len(info.encode()) if info else None,info,pc['id']))
-        if vpn is not None:
-            db.execute("UPDATE pc SET vpn_info=?,vpn_at=? WHERE id=? AND vpn_id=? AND vpn_source=?",
-                       (json.dumps(vpn),now(),pc['id'],pc['vpn_id'],pc['vpn_source']))
-        if info and not pc.get('is_local'):
-            record(db,pc,'up',t)
-        log(db,pc['host']+' · '+(error or 'Сведения обновлены'))
-    return not error
-
+    return _monitor.check(pc,_self())
 
 def schedule():
-    with database() as db:
-        return db.execute('SELECT minutes FROM schedule WHERE id=1').fetchone()[0]
-
+    return _monitor.schedule(_self())
 
 def due_sync():
-    minutes=schedule()
-    if minutes:
-        due=[r for r in pcs() if not r['file_only'] and now()-r['checked']>=minutes*60]
-        if due:
-            sync(due)
-
+    return _monitor.due_sync(_self())
 
 def scheduled_sync():
-    while not stopping.wait(12):
-        try:
-            due_sync()
-        except (ValueError,OSError,sqlite3.Error) as err:
-            print('Плановый сбор:',err,flush=True)
-
+    return _monitor.scheduled_sync(_self())
 
 def sync(rows):
-    with (DATA/'sync.lock').open('a') as lock:
-        try:
-            fcntl.flock(lock,fcntl.LOCK_EX|fcntl.LOCK_NB)
-        except BlockingIOError:
-            raise ValueError('Сбор уже выполняется')
-        with concurrent.futures.ThreadPoolExecutor(5) as pool:
-            return all(list(pool.map(check,rows)))
+    return _monitor.sync(rows,_self())
 
 def launch(args):
     for name,flag in [('x-terminal-emulator','-e'),('gnome-terminal','--'),('konsole','-e'),
@@ -332,214 +205,25 @@ def multi(ids):
         log(db,'Запрошена группа SSH · '+', '.join(r['host'] for r in rows))
 
 def directory(db):
-    return viewers.directory(db)
-
+    return structure.directory(db)
 
 def change_directory(db,d):
-    db.execute('BEGIN IMMEDIATE')
-    sites=directory(db)
-    selected=next((s for s in sites if s['id']==d.get('id')),None)
-    mode=d.get('mode')
-    if mode!='create' and not selected:
-        raise ValueError('Обновите список площадок.')
-    if selected and selected['org']=='Без организации' and mode!='create':
-        raise ValueError('Это служебная группа.')
-    if mode in ('create','rename'):
-        org=structure_name(d.get('org'))
-        if org.casefold()=='без организации':
-            raise ValueError('Название зарезервировано.')
-        if any(s['org'].casefold()==org.casefold() and (mode=='create' or s['org']!=selected['org']) for s in sites):
-            raise ValueError('Организация уже есть. Можно добавить к ней площадку.')
-    else:
-        org=selected['org']
-    if mode=='rename':
-        db.execute('UPDATE sites SET org=? WHERE org=?',(org,selected['org']))
-        log(db,'Организация · '+selected['org']+' → '+org)
-        return
-    place=structure_name(d.get('place'))
-    if any(s['org']==org and s['place'].casefold()==place.casefold() and (mode!='edit' or s!=selected) for s in sites):
-        raise ValueError('Такая площадка уже есть у этой организации.')
-    if mode=='edit':
-        db.execute('UPDATE sites SET place=? WHERE id=?',(place,selected['id']))
-        log(db,org+' · Площадка · '+selected['place']+' → '+place)
-    elif mode in ('create','add'):
-        idx=sites[-1]['id']+1
-        db.execute('INSERT INTO sites VALUES(?,?,?,?)',(idx,org,place,'SITE-'+str(idx)))
-        log(db,'Добавлено · '+org+' · '+place)
-    else:
-        raise ValueError('Неизвестная операция.')
-
+    return structure.change_directory(db,d,log)
 
 def structure_name(val):
-    if type(val)!=str or not val.isprintable() or not 1<=len(val.strip())<=60 or '·' in val:
-        raise ValueError('Укажите название от 1 до 60 символов без разделителя «·».')
-    return ' '.join(val.split())
-
+    return structure.structure_name(val)
 
 def sectors(db):
-    # The anchor is a stable site ID. Renaming or merging an organization
-    # updates its sector membership through the join, regardless of PC location.
-    return [dict(s) for s in db.execute("""SELECT x.id,x.name,s.org FROM sectors x
-            JOIN sites s ON s.id=x.anchor ORDER BY x.id""")]
-
+    return structure.sectors(db)
 
 def change_sector(db,d):
-    db.execute('BEGIN IMMEDIATE')
-    sites=directory(db)
-    items=sectors(db)
-    if topology(sites,pcs(db),items)!=d.get('revision'):
-        raise ValueError('Структура изменилась. Откройте дерево заново.')
-    site=next((s for s in sites if s['id']==d.get('site')),None)
-    if not site or site['org']=='Без организации':
-        raise ValueError('Выберите организацию.')
-    org=site['org']
-    current=next((x for x in items if x['id']==d.get('id') and x['org']==org),None)
-    mode=d.get('mode')
-    if mode!='create' and not current:
-        raise ValueError('Сектор не найден.')
-    if mode=='delete':
-        if db.execute('SELECT 1 FROM pc WHERE sector=?',(current['id'],)).fetchone():
-            raise ValueError('Сначала переведите все ПК в другой сектор или выберите «Без сектора».')
-        db.execute('DELETE FROM sectors WHERE id=?',(current['id'],))
-        log(db,org+' · Удалён пустой сектор · '+current['name'])
-        return
-    name=structure_name(d.get('name'))
-    if name.casefold()=='без сектора' or any(x['org']==org and x['name'].casefold()==name.casefold()
-            and (mode=='create' or x!=current) for x in items):
-        raise ValueError('Это название занято. Выберите другое.')
-    if mode=='create':
-        db.execute('INSERT INTO sectors(anchor,name) VALUES(?,?)',(site['id'],name))
-        log(db,org+' · Новый сектор · '+name)
-    elif mode=='rename':
-        db.execute('UPDATE sectors SET name=? WHERE id=?',(name,current['id']))
-        log(db,org+' · Сектор · '+current['name']+' → '+name)
-    else:
-        raise ValueError('Неизвестная операция.')
-
+    return structure.change_sector(db,d,pcs,log)
 
 def topology(sites,rows,items):
-    import hashlib
-    data=[sites,items,[[r[k] for k in ('id','site','host','label','person','sector','pinned','room')] for r in rows]]
-    return hashlib.sha256(json.dumps(data,sort_keys=True).encode()).hexdigest()
-
+    return structure.topology(sites,rows,items)
 
 def regroup(db,d):
-    db.execute('BEGIN IMMEDIATE')
-    sites=directory(db)
-    rows=db.execute('SELECT id,site,host,label,person,sector,pinned,room FROM pc ORDER BY id').fetchall()
-    items=sectors(db)
-    if topology(sites,rows,items)!=d.get('revision'):
-        raise ValueError('Состав реестра изменился. Вернитесь к дереву и проверьте выбор.')
-    mode=d.get('mode')
-    ids=d.get('ids')
-    if not isinstance(ids,list) or not ids or any(type(i)!=int for i in ids) or len(set(ids))!=len(ids):
-        raise ValueError('Проверьте выбор.')
-    ids=set(ids)
-    dest=d.get('dest')
-    target=next((s for s in sites if s['id']==dest and type(dest)==int),None)
-    apply=d.get('apply') is True
-    changes=[]
-    if mode!='merge' and any(r['id'] in ids and r['pinned'] for r in rows):
-        raise ValueError('Сначала снимите замок с выбранных ПК.')
-    if mode=='assign':
-        selected=[r for r in rows if r['id'] in ids]
-        if len(selected)!=len(ids) or type(dest)!=int:
-            raise ValueError('Проверьте выбор ПК и сектора.')
-        item=next((s for s in items if s['id']==dest),None)
-        if dest and (not item or any(sites[r['site']]['org']!=item['org'] for r in selected)):
-            raise ValueError('Сектор должен принадлежать организации всех выбранных ПК.')
-        affected=[r for r in selected if r['sector']!=dest]
-        if not affected:
-            raise ValueError('Все выбранные ПК уже распределены так.')
-        title='Сектор · '+(item['name'] if item else 'Без сектора')
-        if apply:
-            db.executemany('UPDATE pc SET sector=? WHERE id=?',[(dest,r['id']) for r in affected])
-            for r in affected:
-                log(db,r['host']+' · '+sites[r['site']]['org']+' · '+title)
-        return dict(title=title,changes=[],ids=[r['id'] for r in affected])
-    if mode=='merge':
-        if not target or not ids.issubset({s['id'] for s in sites}):
-            raise ValueError('Выберите организации.')
-        org=target['org']
-        sources={s['org'] for s in sites if s['id'] in ids}
-        if org in sources or 'Без организации' in sources or org=='Без организации':
-            raise ValueError('Выберите разные организации.')
-        if any(r['pinned'] and sites[r['site']]['org'] in sources for r in rows):
-            raise ValueError('В присоединяемой организации есть закреплённые ПК. Сначала снимите замки.')
-        dest_rank=min(s['pos'] for s in sites if s['org']==org)
-        sector_names={x['name'].casefold() for x in items if x['org']==org}
-        for x in items:
-            if x['org'] not in sources:
-                continue
-            name=x['name']
-            n=1
-            while name.casefold() in sector_names:
-                n+=1
-                suffix=' ('+str(n)+')'
-                name=x['name'][:60-len(suffix)].rstrip()+suffix
-            sector_names.add(name.casefold())
-            changes.append('Сектор · '+x['org']+' · '+x['name']+' → '+org+' · '+name)
-            if apply and name!=x['name']:
-                db.execute('UPDATE sectors SET name=? WHERE id=?',(name,x['id']))
-        taken={s['place'].casefold() for s in sites if s['org']==org}
-        moved=set()
-        for s in sites:
-            if s['org'] not in sources:
-                continue
-            place=s['place']
-            n=1
-            while place.casefold() in taken:
-                n+=1
-                suffix=' ('+str(n)+')'
-                place=s['place'][:60-len(suffix)].rstrip()+suffix
-            taken.add(place.casefold())
-            moved.add(s['id'])
-            changes.append(s['org']+' · '+s['place']+' → '+org+' · '+place)
-            if apply:
-                db.execute('INSERT OR REPLACE INTO site_rank VALUES(?,?)',(s['id'],dest_rank))
-                db.execute('UPDATE sites SET org=?,place=? WHERE id=?',(org,place,s['id']))
-        affected=[r for r in rows if r['site'] in moved]
-        title='Объединить в «'+org+'»'
-    elif mode in ('move','split','detach'):
-        affected=[r for r in rows if r['id'] in ids]
-        if len(affected)!=len(ids):
-            raise ValueError('Компьютер не найден.')
-        if mode=='split':
-            org=structure_name(d.get('org'))
-            place=structure_name(d.get('place'))
-            if org.casefold()=='без организации' or any(s['org'].casefold()==org.casefold() for s in sites):
-                raise ValueError('Название занято. Выберите другую организацию или переместите ПК в существующую.')
-            target=None
-        elif mode=='detach':
-            org,place='Без организации','Не распределены'
-            target=next((s for s in sites if s['org']==org),None)
-        elif not target:
-            raise ValueError('Выберите площадку.')
-        if not target:
-            idx=sites[-1]['id']+1
-            if apply:
-                db.execute('INSERT INTO sites VALUES(?,?,?,?)',(idx,org,place,'SITE-'+str(idx)))
-        else:
-            idx,org,place=target['id'],target['org'],target['place']
-        affected=[r for r in affected if r['site']!=idx]
-        if not affected:
-            raise ValueError('Все выбранные компьютеры уже находятся здесь.')
-        title=('Создать и перенести в ' if mode=='split' else 'Перенести в ')+org+' · '+place
-        reset=[r for r in affected if r['sector'] and sites[r['site']]['org']!=org]
-        if reset:
-            changes.append('При смене организации перейдут в «Без сектора» · '+str(len(reset))+' ПК')
-        if apply:
-            db.executemany('UPDATE pc SET site=?,sector=? WHERE id=?',
-                [(idx,r['sector'] if sites[r['site']]['org']==org else 0,r['id']) for r in affected])
-    else:
-        raise ValueError('Неизвестная операция.')
-    if apply:
-        log(db,title+' · ПК '+str(len(affected)))
-        for change in changes:
-            log(db,change)
-        for r in affected:
-            log(db,r['host']+' · '+sites[r['site']]['org']+' · '+sites[r['site']]['place']+' → '+org+('' if mode=='merge' else ' · '+place))
-    return dict(title=title,changes=changes,ids=[r['id'] for r in affected])
+    return structure.regroup(db,d,log)
 
 
 def save(db,d,edit=False):
@@ -594,26 +278,7 @@ def import_csv(path):
         raise SystemExit(f'Импорт отменён. Проверьте файл, формат и повторы, запись {line}.')
 
 def test_access(pc):
-    host=pc['host']
-    args=ssh_for(host)+['-T','-oBatchMode=yes','-oRemoteCommand=none','-oConnectionAttempts=1',host,'true']
-    with database() as db:
-        log(db,host+' · Диагностика SSH')
-    try:
-        result=subprocess.run(args,stdin=subprocess.DEVNULL,stdout=subprocess.DEVNULL,
-                              stderr=subprocess.PIPE,timeout=12,env=dict(os.environ,LC_ALL='C'))
-    except subprocess.TimeoutExpired:
-        return dict(ok=False,detail='Истекло время ожидания. Проверьте маршрут и доступ через ViPNet.')
-    except OSError:
-        return dict(ok=False,detail='Не удалось запустить клиент /usr/bin/ssh. Проверьте установку OpenSSH.')
-    if result.returncode:
-        return dict(ok=False,detail=ssh_help.explain(result.stderr))
-    try:
-        info,error=execute(host)
-    except (OSError,ValueError,subprocess.TimeoutExpired,RecursionError):
-        info=None
-    if not info:
-        return dict(ok=False,detail='SSH-вход прошёл. Сбор не удался. Проверьте /usr/bin/python3, доступ к /proc и вывод при входе.')
-    return dict(ok=True,detail='Вход по SSH и пробный сбор прошли. Имя в отчёте: '+json.loads(info)['hostname'])
+    return _monitor.test_access(pc,_self())
 
 def onboard(d):
     result=doctor.diagnose(DATA,database)
@@ -650,6 +315,7 @@ def start_role(role,cfg):
         viewers.console=Handler.load_ui()
         viewers.console['/console']=viewers.console.pop('/')
         access.enable_identity(DATA,SSH)
+        receiver.on_ssh_event=wake.set
         if cfg.get('enabled'):
             try:
                 receiver.start(DATA,database,cfg['host'],cfg['port'])
@@ -752,8 +418,11 @@ def route(d,key):
                     if cfg.get('grant'):
                         enrollment.edit(cfg['grant']['line'],remove=True)
                         cfg.pop('grant')
+                        cfg.pop('ssh_ack',None)
+                        cfg.pop('ssh_outcome',None)
                         access.store(db,cfg)
                         db.commit()
+                        receiver.retry.set()
                     return {}
                 finally:
                     receiver.sender_lock.release()
@@ -811,10 +480,25 @@ def route(d,key):
                 return viewers.manage(db,d,cfg['login'])
             if op=='account':
                 cert=DATA/'receiver.crt'
+                exp=receiver.cert_expiry(DATA)
                 return dict(viewers=viewers.accounts(db),login=cfg['login'],host=cfg.get('host',''),port=cfg.get('port',8443),
                             running=bool(receiver.listener),notice=receiver.listen_error,
+                            certExpires=exp,certDaysLeft=int((exp-now())//86400) if exp else None,
                             fingerprint=receiver.fingerprint(cert.read_text()) if cert.exists() else '',
                             adminFP=enrollment.fingerprint(access.keyinfo(DATA)) if access.keyinfo(DATA) else '',pub=access.keyinfo(DATA),backup=bool(cfg['backup']))
+            if op=='renew-cert':
+                if not cfg.get('host'):
+                    raise ValueError('Сначала включите приём HTTPS и укажите IP сервера.')
+                was_running=bool(receiver.listener)
+                if was_running:
+                    receiver.stop()
+                try:
+                    receiver.renew_certificate(DATA,cfg['host'])
+                finally:
+                    if was_running or cfg.get('enabled'):
+                        receiver.start(DATA,database,cfg['host'],cfg['port'])
+                log(db,'Перевыпущен сертификат HTTPS сервера')
+                return {}
             if op=='keygen':
                 pub=access.generate(DATA,SSH)
                 log(db,'Создан ключ SSH администратора')
@@ -956,6 +640,10 @@ def remote_action(d,key,login,scope):
             if op in ('owner','edit','pin','bulk-pin'):
                 return scoped_edit(d,scope)
             raise ValueError('При ограниченной видимости структуру меняет владелец.')
+        if op=='pc-events':
+            if scope['sites'] is not None:
+                raise ValueError('При ограниченной видимости журнал скрыт.')
+            return action(d)
         if op in ('directory','sector','owner','pin','drop','regroup','reorder','bulk-pin','edit'):
             return action(d)
         if op=='desk-io':
@@ -1076,6 +764,16 @@ def action(d):
     if op=='regroup':
         with database() as db:
             return regroup(db,d)
+    if op=='pc-events':
+        with database() as db:
+            pc=db.execute('SELECT host FROM pc WHERE id=?',(d.get('id'),)).fetchone()
+            if not pc:
+                raise ValueError('ПК не найден.')
+            esc=pc['host'].replace('\\','\\\\').replace('%','\\%').replace('_','\\_')
+            rows=db.execute("""SELECT * FROM log
+                WHERE event LIKE ? ESCAPE '\\' OR event LIKE ? ESCAPE '\\'
+                ORDER BY id DESC LIMIT 25""",(esc+' · %','% · '+esc+' · %')).fetchall()
+        return dict(events=[dict(r) for r in rows])
     if op=='state':
         with database() as db:
             db.execute('BEGIN')
@@ -1083,7 +781,11 @@ def action(d):
             rows=pcs(db)
             items=sectors(db)
             events=[dict(r) for r in db.execute('SELECT * FROM log ORDER BY id DESC LIMIT 200')]
-        return dict(revision=topology(sites,rows,items),sectors=items,sites=sites,rows=rows,events=events,server=dict(name=socket.gethostname(),minutes=schedule(),receiving=bool(receiver.listener)))
+        exp=receiver.cert_expiry(DATA)
+        return dict(revision=topology(sites,rows,items),sectors=items,sites=sites,rows=rows,events=events,
+                    server=dict(name=socket.gethostname(),minutes=schedule(),receiving=bool(receiver.listener),
+                                tmux=os.access('/usr/bin/tmux',os.X_OK),certExpires=exp,
+                                certDaysLeft=int((exp-now())//86400) if exp else None))
     if op=='schedule':
         minutes=d.get('minutes')
         if type(minutes)!=int or minutes not in (0,15,30,60,360,1440):
@@ -1146,15 +848,34 @@ def action(d):
         sync(rows)
         return {}
     pc=next((x for x in rows if x['id']==d.get('id')),None)
-    if pc and op=='probe-now':
-        if pc['is_local'] or pc['file_only']:
-            raise ValueError('Проверка SSH для этой записи недоступна.')
-        probe(pc)
-        with database() as db:
-            check=db.execute('SELECT link,ssh_hint FROM pc WHERE id=? AND host=?',(pc['id'],pc['host'])).fetchone()
-        if not check:
-            raise ValueError('Карточка изменилась. Откройте её заново.')
-        return dict(detail='Вход по SSH работает. Можно открыть терминал.' if check['link']=='up' else check['ssh_hint'] or ssh_help.GENERIC)
+    if pc and op in ('probe-now','test-access','fix-ssh') and not pc['is_local'] and not pc['file_only']:
+        if op=='fix-ssh':
+            if d.get('host')!=pc['host']:
+                raise ValueError('Карточка изменилась. Проверьте подключение заново.')
+            with database() as db:
+                ssh_fix.request(db,DATA,pc,d.get('kind'),log)
+            if d['kind']=='client':
+                return dict(pending=True,detail='Запрос отправится при следующем отчёте по HTTPS, обычно в течение 5 минут.')
+        if op=='test-access':
+            result=test_access(pc)
+            if result.get('ok') or result['detail'].startswith('SSH-вход прошёл'):
+                return result
+        else:
+            probe(pc)
+            with database() as db:
+                check=db.execute('SELECT link,ssh_hint FROM pc WHERE id=? AND host=?',(pc['id'],pc['host'])).fetchone()
+            if not check:
+                raise ValueError('Карточка изменилась. Откройте её заново.')
+            if check['link']=='up':
+                return dict(ok=True,detail='Вход по SSH работает. Можно открыть терминал.')
+            result=dict(ok=False,detail=check['ssh_hint'] or ssh_help.GENERIC)
+        if result['detail'].startswith(('Вход отклонён','Ошибка настроек SSH')):
+            with database() as db:
+                _,step=ssh_fix.plan(db,DATA,pc)
+            result.update(step)
+        return result
+    if pc and op in ('fix-ssh','probe-now'):
+        raise ValueError('Для ремонта выберите привязанный рабочий ПК с разрешённым SSH.')
     if pc and op=='test-access':
         return test_access(pc)
     if not pc or op not in ('ssh','check','delete'):

@@ -12,7 +12,7 @@ function importPanel(users=false,file=null){
   try{
    const data=await api('export-staff');
    if(!data.people.length)throw Error('В реестре ещё нет ФИО или кабинетов.');
-   saveFile('orbit-staff.json',data)
+   saveFile('nodeharbor-staff.json',data)
   }catch(e){$('err').textContent=e.message}
  };
  const input=$('importData'),box=$('transferPreview');
@@ -57,7 +57,7 @@ function transferUsers(c){
  $('importUsers').onclick=()=>importPanel(true);
  $('exportUsers').disabled=!c.viewers.length;
  $('exportUsers').onclick=async()=>{
-  try{saveFile('orbit-admins.json',await api('export-users'))}catch(e){notify(e.message)}
+  try{saveFile('nodeharbor-admins.json',await api('export-users'))}catch(e){notify(e.message)}
  };
  for(const b of document.querySelectorAll('[data-invite-user]'))b.onclick=async()=>{
   const v=c.viewers[+b.dataset.inviteUser];

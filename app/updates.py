@@ -230,10 +230,26 @@ def monitor(stop):
             break
 
 
+def backup_info():
+    parent=BASE/'backups'
+    if not parent.is_dir():
+        return dict(count=0,bytes=0)
+    dirs=[p for p in parent.iterdir() if p.is_dir() and not p.is_symlink()]
+    total=0
+    for d in dirs:
+        for f in d.rglob('*'):
+            try:
+                if f.is_file() and not f.is_symlink():
+                    total+=f.stat().st_size
+            except OSError:
+                pass
+    return dict(count=len(dirs),bytes=total)
+
+
 def status(db):
     rows=[dict(r) for r in db.execute("""SELECT a.pc,p.host,p.label,a.reported,a.app_version,a.update_state
             FROM agents a JOIN pc p ON p.id=a.pc WHERE a.credential IS NOT NULL ORDER BY p.host""")]
-    return dict(**state,clients=rows,rollout=active(),last=read(CACHE/'result.json'),blocked=blocked())
+    return dict(**state,clients=rows,rollout=active(),last=read(CACHE/'result.json'),blocked=blocked(),backups=backup_info())
 
 
 def serve(handler):

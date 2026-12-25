@@ -10,6 +10,17 @@ function renderHub(){
   $('setInterval').onclick=()=>run('schedule',{minutes:Number($('interval').value)})
  }
 }
+function relTime(t){
+ if(!t)return '—';
+ const s=Math.max(0,Math.floor(Date.now()/1000-t));
+ if(s<60)return 'только что';
+ if(s<3600)return Math.floor(s/60)+' мин назад';
+ if(s<86400)return Math.floor(s/3600)+' ч назад';
+ return Math.floor(s/86400)+' дн назад'
+}
+function httpsFresh(r){
+ return connected&&!!r.paired&&!!r.reported&&(Date.now()/1000-r.reported)<360
+}
 function channel(r){
  if(r.is_local)return 'Местный сбор';
  if(r.file_only)return r.delivery==='file'?'Отчёт из файла · без опроса':'Опрос SSH отключён';
@@ -25,8 +36,8 @@ function assessment(r,v){
 }
 function shortChannel(r){
  const v=JSON.parse(r.vpn_info),[color,text]=assessment(r,v);
- const incoming=r.paired?'<span class="agentLine">HTTPS · '+date(r.reported)+'</span>':'';
- return '<div class="transport">'+incoming+'<b>'+channel(r)+'</b><span class="badge '+color+'">ViPNet Client · '+esc(text)+'</span></div>'
+ const incoming=r.paired?'<span class="agentLine" title="'+esc(date(r.reported))+'">HTTPS · '+esc(relTime(r.reported))+'</span>':'';
+ return '<div class="transport">'+incoming+'<b>'+channel(r)+'</b><span class="badge '+color+'">ViPNet · '+esc(text)+'</span></div>'
 }
 function kv(data){
  return Object.entries(data).map(([k,v])=>'<div class="kv"><span>'+esc(k)+'</span><b>'+esc(v||'—')+'</b></div>').join('')
@@ -34,7 +45,12 @@ function kv(data){
 function reportCard(r,a){
  const v=JSON.parse(r.vpn_info),[color,text]=assessment(r,v);
  const line=(n,u)=>n?n+' '+u:'';
- const meta={'ФИО':r.person,'Кабинет':r.room,'Сектор':sectorName(r),'Группа':groups[r.site],'Адрес SSH':r.host,'Проверка связи':date(r.probed),'Последний ответ':last(r),'Сбор':r.error||names[state(r)],'Дата отчёта':date(r.success)};
+ const st=sshLink(r),hf=httpsFresh(r);
+ const sshBadge=r.is_local?'<span class="badge local">SSH · не требуется</span>':r.file_only?'<span class="badge unknown">SSH · отключён</span>':'<span class="badge '+st+'">SSH · '+esc(links[st])+'</span>';
+ const httpsBadge=r.paired?'<span class="badge '+(hf?'up':'error')+'" title="'+esc(date(r.reported))+'">HTTPS · '+(hf?'✓ ':'✕ ')+esc(relTime(r.reported))+'</span>':(!r.is_local?'<span class="badge unknown">HTTPS · не привязан</span>':'');
+ const problem=needsHelp(r)?'<div class="warn cardWarn">'+esc(r.ssh_hint||r.error||(r.paired&&!hf?'Нет свежего отчёта по HTTPS.':r.ssh_diag?'Есть замечания диагностики SSH.':'Проверьте подключение и отчёты.'))+'</div>':'';
+ const meta={'ФИО':r.person,'Кабинет':r.room,'Сектор':sectorName(r),'Группа':groups[r.site],'Адрес SSH':r.host,'Последний ответ':r.is_local?'Этот ПК':(r.seen?relTime(r.seen)+' ('+date(r.seen)+')':'Нет данных'),'Проверка связи':date(r.probed),'Сбор':r.error||names[state(r)],'Дата отчёта':date(r.success)};
+ if(r.delivery==='file')meta['Источник']='Импорт JSON';
  const system={'Хост':a.hostname,'ОС':a.distro,'Ядро':a.kernel,'Архитектура':a.arch,'Производитель':a.vendor,'Модель':a.model,'BIOS':a.bios,'Процессор':a.cpu,'Логических CPU':a.cores,'Нагрузка 1 / 5 / 15 мин':a.load,'ОЗУ':line(a.ram,'ГиБ'),'Доступно ОЗУ':line(a.available,'ГиБ'),'Подкачка':line(a.swap,'ГиБ'),'Свободно на /':a.free?a.free+' из '+a.disk+' ГиБ':'','Занято на /':line(a.usage,'%'),'Накопители':a.drives,'Время работы':line(a.uptime,'ч')};
  const transport={'Главный узел':server.name,'Отчёт':r.success?(r.is_local?'Локальный':(r.delivery==='file'?'Импорт JSON':r.delivery==='https'?'Клиент → HTTPS':'Защищён SSH при сборе')):'Нет данных','Объём JSON':r.received?Math.ceil(r.received/1024*10)/10+' КиБ':'','Время сбора':r.elapsed?r.elapsed+' мс':''};
  if(r.nodeFP){meta['Пользователь SSH']=r.sshuser;meta['Ключ узла SSH']=r.nodeFP}
@@ -44,18 +60,25 @@ function reportCard(r,a){
   const peer=r.vpn_source==='server'?a.ssh_to:a.ssh_from;
   if(peer)transport['SSH и виртуальный IP']=peer===v.firstVirtualIp?'Адрес совпадает':'Адреса различаются';
  }
- const node={'Версия клиента':v.version,'Экран ViPNet':v.fw,'Диагностика узла':v.diag,'ID из ответа':v.node,'firewallIp':v.firewallIp,'Ожидаемый IP':r.vpn_expected,'Виртуальный IP':v.firstVirtualIp,'UDP-порт':v.accessUdpPort,'Шифрование в записи':v.encryption,'Видимость':v.visibility,'Тип прокси':v.proxyType,'ID пересылки':v.forwardId,'Точка доступа':v.accessIp,'Порт точки':v.accessPort,'Реальных адресов':v.numRealIps,'Адресов туннелей':v.numTunnelingIps};
- return '<div class="reportGrid"><div><h3>Компьютер</h3>'+kv(meta)+'<h3>Защищённый канал</h3><div id="liveLink">'+channel(r)+'</div>'+kv(transport)+
+ const vpnCore={'Версия клиента':v.version,'Экран ViPNet':v.fw,'firewallIp':v.firewallIp,'Ожидаемый IP':r.vpn_expected};
+ const vpnExtra={'Диагностика узла':v.diag,'ID из ответа':v.node,'Виртуальный IP':v.firstVirtualIp,'UDP-порт':v.accessUdpPort,'Шифрование в записи':v.encryption,'Видимость':v.visibility,'Тип прокси':v.proxyType,'ID пересылки':v.forwardId,'Точка доступа':v.accessIp,'Порт точки':v.accessPort,'Реальных адресов':v.numRealIps,'Адресов туннелей':v.numTunnelingIps};
+ return '<div class="chRow cardCh">'+sshBadge+httpsBadge+'</div>'+problem+
+ '<div class="reportGrid"><div><h3>Компьютер</h3>'+kv(meta)+
+ '<details open><summary>Система и ресурсы</summary>'+kv(system)+'</details>'+
+ '<details><summary>Сетевые интерфейсы и канал</summary><div id="liveLink">'+channel(r)+'</div>'+kv(transport)+
  '<p>Проверка SSH не подтверждает прохождение пакетов через ViPNet. '+(r.is_local?'':'Адреса показаны со стороны ПК.')+'</p>'+
- '<details open><summary>Система и ресурсы</summary>'+kv(system)+'</details><h3>Сетевые интерфейсы</h3><div class="netlist">'+esc(a.interfaces||'Нет данных').replaceAll(' · ','<br>')+'</div></div>'+
+ '<div class="netlist">'+esc(a.interfaces||'Нет данных').replaceAll(' · ','<br>')+'</div></details></div>'+
  '<div><div class="vpnTitle"><h3>ViPNet Client</h3><span class="badge '+color+'">'+esc(text)+'</span></div><p>Источник · '+(r.vpn_source==='server'?'Главный узел':'Этот ПК в реестре')+' · '+date(r.vpn_at)+'</p>'+
  (r.error&&r.vpn_source==='pc'&&r.vpn_at?'<p class="warn">Показан предыдущий отчёт. Последний сбор не удался.</p>':'')+
- kv(node)+'<p class="explain">firewallIp — адрес из записи узла. Фактический маршрут ViPNet не подтверждён.</p>'+
+ kv(vpnCore)+
  (r.vpn_source==='server'?'<h3>На выбранном компьютере</h3>'+kv({'Версия клиента':a.version,'Экран ViPNet':a.fw}):'')+
+ '<details class="cardFold"><summary>Подробности и настройка ViPNet</summary>'+kv(vpnExtra)+
+ '<p class="explain">firewallIp — адрес из записи узла. Фактический маршрут ViPNet не подтверждён.</p>'+
  '<div class="vpnForm"><label>Где запросить запись<select id="vpnSource"><option value="pc">На выбранном ПК</option><option value="server">На главном узле</option></select></label>'+
  '<label>ID узла в связях ViPNet<input id="vpnNode" maxlength="8" placeholder="8 символов, 0–9 и A–F" autocomplete="off"></label>'+
  '<label>Ожидаемый firewallIp<input id="vpnExpected" placeholder="Необязательно" maxlength="45"></label>'+
- '<p>На главном узле укажите ID выбранного ПК. Для обратной проверки на ПК укажите ID главного узла.</p><button id="vpnSave">Сохранить и проверить</button><details><summary>Разобрать вывод вручную</summary><p>Укажите выше ID и вставьте блок Node row. Текст обрабатывается локально и не сохраняется в реестре.</p><textarea maxlength="12000" id="vpnText" aria-label="Текст диагностики" placeholder="Node row…"></textarea><button id="parseVpn">Проверить текст</button><div id="vpnManual"></div></details></div></div></div>'
+ '<p>На главном узле укажите ID выбранного ПК. Для обратной проверки на ПК укажите ID главного узла.</p><button id="vpnSave">Сохранить и проверить</button><details><summary>Разобрать вывод вручную</summary><p>Укажите выше ID и вставьте блок Node row. Текст обрабатывается локально и не сохраняется в реестре.</p><textarea maxlength="12000" id="vpnText" aria-label="Текст диагностики" placeholder="Node row…"></textarea><button id="parseVpn">Проверить текст</button><div id="vpnManual"></div></details></div></details>'+
+ '<details id="pcHistory" class="cardFold"><summary>История событий ПК</summary><div id="pcEvents">Откройте для загрузки…</div></details></div></div>'
 }
 function bindReport(r){
  const entries=modal.querySelectorAll('.reportGrid .kv b');

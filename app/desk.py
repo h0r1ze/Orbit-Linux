@@ -27,6 +27,8 @@ class Pane:
     def __init__(self, ssh, host):
         self.fd, slave = pty.openpty()
         self.pending = bytearray()
+        self.intro = bytearray()
+        self.interacted = False
         self.ready = False
         self.diagnostic = ''
         self.hint = ''
@@ -51,6 +53,7 @@ class Pane:
             os.close(self.fd)
             self.fd = None
             self.pending.clear()
+            self.intro.clear()
             if self.proc.poll() is None:
                 self.proc.kill()
             self.proc.wait()
@@ -69,8 +72,9 @@ class Pane:
                 try:
                     data = os.read(self.fd, 32768)
                     if data:
-                        if not self.ready:
-                            self.diagnostic=ssh_help.explain(data)
+                        if not self.interacted and len(self.intro) < 2048:
+                            self.intro.extend(data[:2048 - len(self.intro)])
+                            self.diagnostic = ssh_help.explain(bytes(self.intro))
                         self.ready = True
                     else:
                         self.close()
@@ -151,6 +155,7 @@ def exchange(d, owner=None):
         if inputs:
             group['used'] = time.monotonic()
         for key, payload in inputs.items():
+            panes[key].interacted = True
             panes[key].pending.extend(payload)
         return dict(panes={k:p.tick(changes.get(k, {})) for k,p in panes.items()})
 

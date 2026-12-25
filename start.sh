@@ -48,4 +48,16 @@ if ! python_ready && [ "$#" -eq 0 ]; then
     bootstrap python3
 fi
 python_ready || fail 'Нужен Python 3.9+ с модулями sqlite3, pty и http.server. Проверьте версию в репозитории ОС.'
+if [ "$#" -eq 1 ] && [ "$1" = "--stop" ]; then
+    exec python3 -B app/launcher_tui.py --stop
+fi
+if [ "$#" -eq 1 ] && [ "$1" = "--menu" ]; then
+    exec python3 -B app/launcher_tui.py
+fi
+if [ "$#" -eq 1 ] && [ "$1" = "--direct" ]; then
+    exec python3 -B app/supervisor.py
+fi
+if [ "$#" -eq 0 ] && [ -t 0 ] && [ -t 1 ]; then
+    exec python3 -B app/launcher_tui.py
+fi
 exec python3 -B app/supervisor.py "$@"
